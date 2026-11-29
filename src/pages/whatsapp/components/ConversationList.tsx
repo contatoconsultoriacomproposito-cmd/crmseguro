@@ -477,32 +477,10 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
           conversation.lastMessage?.text || ''
         )
 
-      const responsibleName =
-        conversation.assignedUserId
-          ? normalizeText(
-              attendantById.get(
-                conversation.assignedUserId
-              )?.name || ''
-            )
-          : ''
-
-      const instanceName =
-        normalizeText(
-          conversation.instanceName || ''
-        )
-
-      const instancePhone =
-        normalizeText(
-          conversation.instancePhone || ''
-        )
-
       return (
         contactName.includes(normalizedSearch) ||
         phone.includes(normalizedSearch) ||
-        lastMessage.includes(normalizedSearch) ||
-        responsibleName.includes(normalizedSearch) ||
-        instanceName.includes(normalizedSearch) ||
-        instancePhone.includes(normalizedSearch)
+        lastMessage.includes(normalizedSearch)
       )
     })
   }, [

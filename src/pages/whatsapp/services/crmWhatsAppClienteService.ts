@@ -1,8 +1,6 @@
 import { supabase } from '../../../lib/supabaseClient'
 
 import {
-  atualizarEmpresa,
-  atualizarPessoa,
   buscarVinculosDaPessoa,
   obterSessaoCrm,
   type CrmEmpresa,
@@ -135,17 +133,6 @@ const filtroWhatsApp = (contatoId: string) => ({
     whatsapp: {
       contato_id: contatoId,
     },
-  },
-})
-
-const camposAdicionaisComWhatsApp = (
-  camposAtuais: Record<string, any> | undefined,
-  contatoId: string
-): Record<string, any> => ({
-  ...(camposAtuais || {}),
-  whatsapp: {
-    ...(camposAtuais?.whatsapp || {}),
-    contato_id: contatoId,
   },
 })
 
@@ -321,65 +308,81 @@ export async function buscarResumoClientesWhatsApp(): Promise<Map<string, WhatsA
   return resultado
 }
 
+export type CrmWhatsAppVinculoDetalhado = CrmWhatsAppVinculo & {
+  vinculoId: string
+}
+
+interface RpcVinculoRow {
+  vinculo_id: string
+  tipo_cliente: string
+  cliente_id: string
+  contato_id: string
+}
+
+/** A fonte oficial de vínculos é crm_whatsapp_contato_vinculos via RPC autorizada. */
+export async function listarClientesCrmPorContatoWhatsApp(
+  contatoId?: string | null
+): Promise<CrmWhatsAppVinculoDetalhado[]> {
+  if (!contatoId) return []
+
+  const { data, error } = await supabase.rpc('crm_whatsapp_vinculos_listar', {
+    p_contato_id: contatoId,
+  })
+  if (error) throw error
+
+  const linhas = (data ?? []) as RpcVinculoRow[]
+  const resultado: CrmWhatsAppVinculoDetalhado[] = []
+
+  for (const linha of linhas) {
+    if (linha.tipo_cliente === 'PF') {
+      const { data: pessoa, error: erroPessoa } = await supabase
+        .from('crm_pessoas').select('*').eq('id', linha.cliente_id).maybeSingle()
+      if (erroPessoa) throw erroPessoa
+      if (!pessoa) continue // RLS ainda se aplica ao cadastro completo.
+      const vinculos = await buscarVinculosDaPessoa(pessoa.id)
+      resultado.push({
+        vinculoId: linha.vinculo_id,
+        tipo: 'PF', pessoa: pessoa as CrmPessoa, empresa: null, vinculos,
+      })
+    } else if (linha.tipo_cliente === 'PJ') {
+      const { data: empresa, error: erroEmpresa } = await supabase
+        .from('crm_empresas').select('*').eq('id', linha.cliente_id).maybeSingle()
+      if (erroEmpresa) throw erroEmpresa
+      if (!empresa) continue
+      resultado.push({
+        vinculoId: linha.vinculo_id,
+        tipo: 'PJ', pessoa: null, empresa: empresa as CrmEmpresa, vinculos: [],
+      })
+    }
+  }
+  return resultado
+}
+
+/** Compatibilidade para os consumidores antigos que esperam apenas um cliente. */
 export async function buscarClienteCrmPorContatoWhatsApp(
   contatoId?: string | null
 ): Promise<CrmWhatsAppVinculo | null> {
+  const lista = await listarClientesCrmPorContatoWhatsApp(contatoId)
+  if (lista.length) return lista[0]
+
+  // Compatibilidade temporária com o cadastro rápido, que ainda pode gravar no JSON.
+  // Remover este fallback após migrar ModalCadastroWhatsApp e o Kanban.
   if (!contatoId) return null
-
-  const { data: pessoa, error: pessoaError } =
-    await supabase
-      .from('crm_pessoas')
-      .select('*')
-      .contains(
-        'dados',
-        filtroWhatsApp(contatoId)
-      )
-      .order('created_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle()
-
+  const { data: pessoa, error: pessoaError } = await supabase
+    .from('crm_pessoas').select('*').contains('dados', filtroWhatsApp(contatoId))
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (pessoaError) throw pessoaError
-
-  if (pessoa) {
-    const vinculos =
-      await buscarVinculosDaPessoa(
-        pessoa.id
-      )
-
-    return {
-      tipo: 'PF',
-      pessoa: pessoa as CrmPessoa,
-      empresa: null,
-      vinculos,
-    }
+  if (pessoa) return {
+    tipo: 'PF', pessoa: pessoa as CrmPessoa, empresa: null,
+    vinculos: await buscarVinculosDaPessoa(pessoa.id),
   }
-
-  const { data: empresa, error: empresaError } =
-    await supabase
-      .from('crm_empresas')
-      .select('*')
-      .contains(
-        'dados',
-        filtroWhatsApp(contatoId)
-      )
-      .order('created_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle()
-
+  const { data: empresa, error: empresaError } = await supabase
+    .from('crm_empresas').select('*').contains('dados', filtroWhatsApp(contatoId))
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
   if (empresaError) throw empresaError
-
-  if (!empresa) return null
-
-  return {
-    tipo: 'PJ',
-    pessoa: null,
-    empresa: empresa as CrmEmpresa,
-    vinculos: [],
-  }
+  return empresa ? {
+    tipo: 'PJ', pessoa: null, empresa: empresa as CrmEmpresa, vinculos: [],
+  } : null
 }
 
 export async function buscarClientesParaVinculo(
@@ -454,125 +457,48 @@ export async function buscarClientesParaVinculo(
 }
 
 export async function desvincularClienteDoWhatsApp(
-  vinculo: CrmWhatsAppVinculo
+  vinculo: CrmWhatsAppVinculo,
+  contatoId: string
 ): Promise<void> {
-  const registro =
-    vinculo.tipo === 'PF'
-      ? vinculo.pessoa
-      : vinculo.empresa
-
-  if (!registro?.id) {
-    throw new Error(
-      'Cliente CRM vinculado não encontrado.'
-    )
-  }
-
-  const camposAtuais =
-    registro.dados?.campos_adicionais || {}
-
-  const whatsappAtual =
-    camposAtuais.whatsapp || {}
-
-  const camposAdicionaisAtualizados = {
-    ...camposAtuais,
-    whatsapp: {
-      ...whatsappAtual,
-      contato_id: null,
-    },
-  }
-
-  if (vinculo.tipo === 'PF') {
-    await atualizarPessoa(
-      registro.id,
-      {
-        dados: {
-          campos_adicionais:
-            camposAdicionaisAtualizados,
-        },
-      }
-    )
-
-    return
-  }
-
-  await atualizarEmpresa(
-    registro.id,
-    {
-      dados: {
-        campos_adicionais:
-          camposAdicionaisAtualizados,
-      },
-    }
-  )
+  const registro = vinculo.tipo === 'PF' ? vinculo.pessoa : vinculo.empresa
+  if (!registro?.id || !contatoId) throw new Error('Vínculo inválido.')
+  const { data, error } = await supabase.rpc('crm_whatsapp_vinculos_desvincular', {
+    p_contato_id: contatoId,
+    p_tipo_cliente: vinculo.tipo,
+    p_cliente_id: registro.id,
+  })
+  if (error) throw error
+  if (data !== true) throw new Error('O vínculo não existia ou já foi removido.')
 }
 
 export async function vincularClienteExistenteAoWhatsApp(
   cliente: ClienteBuscaVinculo,
   contatoId: string
 ): Promise<ResultadoVinculoWhatsApp> {
-  if (!contatoId) {
-    throw new Error(
-      'Contato do WhatsApp não informado.'
-    )
+  if (!contatoId) throw new Error('Contato do WhatsApp não informado.')
+  const tipo = cliente.origem === 'CRM_PESSOA' ? 'PF'
+    : cliente.origem === 'CRM_EMPRESA' ? 'PJ' : null
+  if (!tipo) throw new Error('Origem do cliente inválida.')
+
+  const { error } = await supabase.rpc('crm_whatsapp_vinculos_vincular', {
+    p_contato_id: contatoId,
+    p_tipo_cliente: tipo,
+    p_cliente_id: cliente.id,
+  })
+  if (error) throw error
+
+  // Evita feedback de sucesso por mera resposta de escrita.
+  const confirmados = await listarClientesCrmPorContatoWhatsApp(contatoId)
+  if (!confirmados.some(v => v.tipo === tipo &&
+      (v.tipo === 'PF' ? v.pessoa.id : v.empresa.id) === cliente.id)) {
+    throw new Error('Vínculo enviado, mas não confirmado na leitura autorizada.')
   }
 
-  if (cliente.origem === 'CRM_PESSOA') {
-    const pessoa =
-      cliente.registro as CrmPessoa
-
-    const pessoaAtualizada =
-      await atualizarPessoa(
-        pessoa.id,
-        {
-          dados: {
-            campos_adicionais:
-              camposAdicionaisComWhatsApp(
-                pessoa.dados
-                  ?.campos_adicionais,
-                contatoId
-              ),
-          },
-        }
-      )
-
-    return {
-      tipo: 'PF',
-      origem: 'CRM_EXISTENTE',
-      pessoa: pessoaAtualizada,
-      empresa: null,
-    }
+  return {
+    tipo, origem: 'CRM_EXISTENTE',
+    pessoa: tipo === 'PF' ? cliente.registro as CrmPessoa : null,
+    empresa: tipo === 'PJ' ? cliente.registro as CrmEmpresa : null,
   }
-
-  if (cliente.origem === 'CRM_EMPRESA') {
-    const empresa =
-      cliente.registro as CrmEmpresa
-
-    const empresaAtualizada =
-      await atualizarEmpresa(
-        empresa.id,
-        {
-          dados: {
-            campos_adicionais:
-              camposAdicionaisComWhatsApp(
-                empresa.dados
-                  ?.campos_adicionais,
-                contatoId
-              ),
-          },
-        }
-      )
-
-    return {
-      tipo: 'PJ',
-      origem: 'CRM_EXISTENTE',
-      pessoa: null,
-      empresa: empresaAtualizada,
-    }
-  }
-
-  throw new Error(
-    'Origem do cliente inválida.'
-  )
 }
 
 const jsonParaTexto = (

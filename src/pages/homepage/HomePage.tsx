@@ -37,7 +37,10 @@ import RegistroModal from "../../components/homepage/RegistroModal";
 import { useAuth } from "../../auth/AuthContext";
 
 import imgCapa from "./img/img-capa.png";
-import { SeguroCRMVisualHero, SeguroCRMVisualTour, SeguroCRMImageStories, SeguroCRMFeatureExplorer, SeguroCRMClosingPitch } from "./HomePageFuncionalidades";
+import WhatsAppDemo from "./components/WhatsAppDemo/WhatsAppDemo";
+import { SeguroCRMVisualHero, SeguroCRMFeatureExplorer, SeguroCRMClosingPitch } from "./HomePageFuncionalidades";
+import { SeguroCRMStoryFlow } from "./components/WhatsAppDemo/SeguroCRMStoryFlow";
+
 
 // ======================================================
 // CONFIGURAÇÕES COMERCIAIS
@@ -381,13 +384,11 @@ export default function HomePage() {
           HERO
       ================================================== */}
 
-      <HeroSection
-        onRegister={abrirCadastro}
-      />
+      {/* A demonstração é a primeira seção visível da homepage. */}
+      <WhatsAppDemo />
 
       {/* Nova jornada comercial: artes, explicações e exploração de recursos */}
-      <SeguroCRMVisualTour />
-      <SeguroCRMImageStories />
+      <SeguroCRMStoryFlow />
       <SeguroCRMFeatureExplorer />
       <SeguroCRMClosingPitch onRegister={abrirCadastro} />
 
@@ -487,8 +488,8 @@ function Navbar({
   onRegister: () => void;
 }) {
   const navClass = scrolled
-    ? "border-b border-zinc-200/70 bg-white/90 py-3 text-zinc-900 shadow-lg shadow-zinc-950/5 backdrop-blur-xl"
-    : "bg-transparent py-5 text-white";
+    ? "border-b border-white/10 bg-[#07162f]/95 py-3 text-white shadow-lg shadow-black/10 backdrop-blur-xl"
+    : "border-b border-white/10 bg-[#07162f]/90 py-5 text-white backdrop-blur-xl";
 
   return (
     <>
@@ -719,7 +720,7 @@ function NavbarLink({
 // 02. HERO
 // ======================================================
 
-function HeroSection({
+export function HeroSection({
   onRegister,
 }: {
   onRegister: () => void;
@@ -2026,7 +2027,7 @@ function MetricCard({
 // 09. PROVA SOCIAL
 // ======================================================
 
-function SocialProofSection() {
+export function SocialProofSection() {
   const [indiceAtivo, setIndiceAtivo] =
     useState(0);
 
@@ -2068,7 +2069,7 @@ function SocialProofSection() {
         <div className="flex flex-col justify-between gap-8 md:flex-row md:items-end">
           <div className="max-w-3xl">
             <SectionBadge dark>
-              Quem vive a rotina entende
+              Experiências ilustrativas
             </SectionBadge>
 
             <h2 className="mt-5 text-4xl font-black leading-[0.98] tracking-[-0.04em] text-white sm:text-5xl lg:text-6xl">
@@ -2082,12 +2083,13 @@ function SocialProofSection() {
           </div>
 
           <p className="max-w-md border-l-2 border-blue-600 pl-5 text-sm leading-relaxed text-zinc-500 md:text-base">
-            Experiências que representam
-            o tipo de transformação que
-            buscamos entregar no dia a dia
-            das corretoras de seguros.
+            Exemplos fictícios de experiências que a plataforma busca proporcionar. Os nomes, as corretoras e os relatos desta seção são ilustrativos, não avaliações de clientes reais.
           </p>
         </div>
+
+        <p className="mt-8 inline-flex rounded-lg border border-blue-400/30 bg-blue-500/10 px-4 py-2 text-xs font-semibold text-blue-100">
+          Demonstração de depoimentos • personagens e avaliações fictícios
+        </p>
 
         <div className="mt-16 grid gap-5 lg:grid-cols-[1.45fr_0.75fr]">
           {/* DEPOIMENTO PRINCIPAL */}

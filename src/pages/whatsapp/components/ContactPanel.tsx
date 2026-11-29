@@ -42,12 +42,13 @@ import {
 import type { Tarefa, TarefaInput } from '../tarefas/types/tarefas'
 
 import {
-  buscarClienteCrmPorContatoWhatsApp,
+  listarClientesCrmPorContatoWhatsApp,
   buscarClientesParaVinculo,
   vincularClienteExistenteAoWhatsApp,
   desvincularClienteDoWhatsApp,
   type ClienteBuscaVinculo,
   type CrmWhatsAppVinculo,
+  type CrmWhatsAppVinculoDetalhado,
 } from '../services/crmWhatsAppClienteService'
 
 import {
@@ -199,6 +200,10 @@ export default function ContactPanel({
       null
     )
 
+  const [clientesVinculados, setClientesVinculados] =
+    useState<CrmWhatsAppVinculoDetalhado[]>([])
+  const [seletorVinculosAberto, setSeletorVinculosAberto] = useState(false)
+
   const [
     carregandoClienteCrm,
     setCarregandoClienteCrm,
@@ -328,44 +333,35 @@ export default function ContactPanel({
   const [responsaveisTarefas, setResponsaveisTarefas] = useState<Array<{ id: string; nome: string }>>([])
 
 
-  const carregarClienteCrm =
-    useCallback(
-      async (
-        contatoId?: string
-      ) => {
-        if (!contatoId) {
-          setClienteCrm(null)
-          return
-        }
-
-        try {
-          setCarregandoClienteCrm(
-            true
-          )
-
-          const resultado =
-            await buscarClienteCrmPorContatoWhatsApp(
-              contatoId
-            )
-
-          setClienteCrm(
-            resultado
-          )
-        } catch (error) {
-          console.error(
-            'Erro ao consultar cliente CRM do WhatsApp:',
-            error
-          )
-
-          setClienteCrm(null)
-        } finally {
-          setCarregandoClienteCrm(
-            false
-          )
-        }
-      },
-      []
-    )
+  const carregarClienteCrm = useCallback(
+    async (contatoId?: string, preferirClienteId?: string) => {
+      if (!contatoId) {
+        setClienteCrm(null)
+        setClientesVinculados([])
+        return
+      }
+      try {
+        setCarregandoClienteCrm(true)
+        const lista = await listarClientesCrmPorContatoWhatsApp(contatoId)
+        setClientesVinculados(lista)
+        setClienteCrm(anterior => {
+          const idAnterior = anterior?.tipo === 'PF'
+            ? anterior.pessoa.id : anterior?.tipo === 'PJ' ? anterior.empresa.id : null
+          return lista.find(v =>
+            (v.tipo === 'PF' ? v.pessoa.id : v.empresa.id) ===
+            (preferirClienteId || idAnterior)
+          ) ?? lista[0] ?? null
+        })
+      } catch (error) {
+        console.error('Erro ao consultar vínculos CRM do WhatsApp:', error)
+        toast.error('Não foi possível consultar os vínculos CRM do contato.')
+        setClienteCrm(null)
+        setClientesVinculados([])
+      } finally {
+        setCarregandoClienteCrm(false)
+      }
+    }, []
+  )
 
   const carregarPortfolio =
     useCallback(async () => {
@@ -461,6 +457,8 @@ export default function ContactPanel({
       false
     )
     setClienteCrm(null)
+    setClientesVinculados([])
+    setSeletorVinculosAberto(false)
 
     setBuscaClienteAberta(
       false
@@ -729,7 +727,8 @@ export default function ContactPanel({
         )
 
         await desvincularClienteDoWhatsApp(
-          clienteCrm
+          clienteCrm,
+          conversation.contact.id
         )
 
         await carregarClienteCrm(
@@ -945,7 +944,8 @@ export default function ContactPanel({
           )
 
           await carregarClienteCrm(
-            conversation.contact.id
+            conversation.contact.id,
+            cliente.id
           )
 
           toast.success(
@@ -1198,49 +1198,91 @@ export default function ContactPanel({
               <StatusLoading />
             </div>
           ) : clienteCrm ? (
-            <div className="flex items-center justify-center gap-2 px-4 pb-4">
-              <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700">
-                <CheckCircle2
-                  size={15}
-                />
-                Cliente cadastrado
+            <div className="space-y-3 px-4 pb-4">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <div className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 size={15} className="shrink-0" />
+                  <span className="truncate">Cliente cadastrado</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={abrirBuscaCliente}
+                    title="Vincular outro cliente"
+                    aria-label="Vincular outro cliente"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 bg-white text-blue-600 transition hover:bg-blue-50"
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('dados')}
+                    title="Visualizar dados do cliente"
+                    aria-label="Visualizar dados do cliente"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-blue-600"
+                  >
+                    <Search size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void desvincularCliente()}
+                    disabled={desvinculandoCliente}
+                    title="Desvincular cliente selecionado"
+                    aria-label="Desvincular cliente selecionado"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-500 transition hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {desvinculandoCliente ? <Loader2 size={16} className="animate-spin" /> : <Unlink2 size={16} />}
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveTab(
-                    'dados'
-                  )
-                }
-                title="Visualizar dados do cliente"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-blue-600"
-              >
-                <Search size={16} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void desvincularCliente()
-                }
-                disabled={
-                  desvinculandoCliente
-                }
-                title="Desvincular cliente"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 bg-white text-red-500 transition hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {desvinculandoCliente ? (
-                  <Loader2
-                    size={16}
-                    className="animate-spin"
-                  />
-                ) : (
-                  <Unlink2
-                    size={16}
-                  />
-                )}
-              </button>
+              {clientesVinculados.length > 1 && (
+                <div className="relative min-w-0">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Cadastro em visualização</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                      {clientesVinculados.length} vínculos
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={seletorVinculosAberto}
+                    onClick={() => setSeletorVinculosAberto(aberto => !aberto)}
+                    className="flex w-full min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                  >
+                    <span className="shrink-0 rounded-md bg-blue-100 px-2 py-1 text-[10px] font-bold text-blue-700">{clienteCrm.tipo}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800">
+                      {String(asObject((clienteCrm.tipo === 'PF' ? clienteCrm.pessoa : clienteCrm.empresa).dados).nome || asObject((clienteCrm.tipo === 'PF' ? clienteCrm.pessoa : clienteCrm.empresa).dados).razao_social || asObject((clienteCrm.tipo === 'PF' ? clienteCrm.pessoa : clienteCrm.empresa).dados).nome_fantasia || (clienteCrm.tipo === 'PF' ? clienteCrm.pessoa.id : clienteCrm.empresa.id).slice(0, 8))}
+                    </span>
+                    <ChevronDown size={16} className={`shrink-0 text-slate-500 transition-transform ${seletorVinculosAberto ? 'rotate-180' : ''}`} />
+                  </button>
+                  {seletorVinculosAberto && (
+                    <div role="listbox" aria-label="Clientes CRM vinculados" className="absolute inset-x-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                      {clientesVinculados.map(v => {
+                        const id = v.tipo === 'PF' ? v.pessoa.id : v.empresa.id
+                        const registroVinculo = asObject((v.tipo === 'PF' ? v.pessoa : v.empresa).dados)
+                        const nome = String(registroVinculo.nome || registroVinculo.razao_social || registroVinculo.nome_fantasia || id.slice(0, 8))
+                        const selecionado = clienteCrm.tipo === v.tipo && (clienteCrm.tipo === 'PF' ? clienteCrm.pessoa.id : clienteCrm.empresa.id) === id
+                        return (
+                          <button
+                            key={v.vinculoId}
+                            type="button"
+                            role="option"
+                            aria-selected={selecionado}
+                            onClick={() => { setClienteCrm(v); setActiveTab('dados'); setSeletorVinculosAberto(false) }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition ${selecionado ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                          >
+                            <span className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold ${selecionado ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>{v.tipo}</span>
+                            <span className="min-w-0 flex-1 text-xs font-medium leading-5">{nome}</span>
+                            {selecionado && <CheckCircle2 size={15} className="shrink-0 text-blue-600" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2 px-4 pb-4">
