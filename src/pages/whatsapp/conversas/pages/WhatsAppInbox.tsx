@@ -76,6 +76,10 @@ export default function WhatsAppInbox() {
   const [selectedId, setSelectedId] =
     useState<string>()
 
+  // Mantém a lista visível na primeira abertura do celular,
+  // mesmo quando há uma conversa pré-selecionada no desktop.
+  const [mobileChatOpen, setMobileChatOpen] = useState(false)
+
   const [
     newConversationOpen,
     setNewConversationOpen,
@@ -129,6 +133,7 @@ export default function WhatsAppInbox() {
         setSelectedId(
           selectedConversationId
         )
+        setMobileChatOpen(true)
         void reconhecerRamal(selectedConversationId)
 
         setMobileContactPanelOpen(false)
@@ -145,6 +150,7 @@ export default function WhatsAppInbox() {
   const handleBackToConversations =
     useCallback(() => {
       setSelectedId(undefined)
+      setMobileChatOpen(false)
       setMobileContactPanelOpen(false)
     }, [])
 
@@ -190,6 +196,7 @@ export default function WhatsAppInbox() {
       )
 
       setSelectedId(conversationId)
+      setMobileChatOpen(true)
       setMobileContactPanelOpen(false)
       setContactPanelOpen(true)
     },
@@ -233,6 +240,7 @@ export default function WhatsAppInbox() {
 
       if (conversationId) {
         setSelectedId(conversationId)
+        setMobileChatOpen(true)
         setMobileContactPanelOpen(false)
         setContactPanelOpen(true)
         return
@@ -286,6 +294,7 @@ export default function WhatsAppInbox() {
     useCallback(async () => {
       await reload()
       setSelectedId(undefined)
+      setMobileChatOpen(false)
       setMobileContactPanelOpen(false)
       setContactPanelOpen(true)
     }, [reload])
@@ -408,6 +417,7 @@ export default function WhatsAppInbox() {
       setSelectedId(
         conversationIdFromNavigation
       )
+      setMobileChatOpen(true)
 
       setMobileContactPanelOpen(false)
 
@@ -420,6 +430,8 @@ export default function WhatsAppInbox() {
     setSelectedId(
       conversations[0].id
     )
+    // A seleção inicial alimenta o desktop; no celular exibimos a lista.
+    setMobileChatOpen(false)
 
     setMobileContactPanelOpen(false)
   }, [
@@ -462,11 +474,11 @@ export default function WhatsAppInbox() {
 
   return (
     <>
-      <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-slate-100 pt-[72px] md:p-3 lg:p-4">
-        <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-white md:rounded-xl md:border md:border-slate-200 md:shadow-sm">
+      <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-slate-100 pt-[72px] lg:p-3 2xl:p-4">
+        <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-white lg:rounded-xl lg:border lg:border-slate-200 lg:shadow-sm">
           <section
-            className={`h-full min-h-0 shrink-0 flex-col border-r border-slate-200 bg-white md:flex md:w-[300px] lg:w-[320px] ${
-              selectedConversation
+            className={`h-full min-h-0 min-w-0 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex lg:w-[300px] xl:w-[320px] ${
+              mobileChatOpen
                 ? 'hidden'
                 : 'flex w-full'
             }`}
@@ -509,9 +521,9 @@ export default function WhatsAppInbox() {
 
           <section
             className={`relative h-full min-h-0 min-w-0 flex-1 ${
-              selectedConversation
+              mobileChatOpen && selectedConversation
                 ? 'flex'
-                : 'hidden md:flex'
+                : 'hidden lg:flex'
             }`}
           >
             <ChatWindow
@@ -551,7 +563,7 @@ export default function WhatsAppInbox() {
 
             {selectedConversation &&
               mobileContactPanelOpen && (
-                <div className="absolute inset-0 z-40 bg-white xl:hidden">
+                <div className="absolute inset-0 z-40 min-h-0 overflow-hidden bg-white 2xl:hidden">
                   <ContactPanel
                     conversation={
                       selectedConversation
@@ -573,7 +585,7 @@ export default function WhatsAppInbox() {
           </section>
 
           <div
-            className={`hidden h-full min-h-0 shrink-0 overflow-hidden border-l border-slate-200 bg-white transition-[width] duration-200 xl:block ${
+            className={`hidden h-full min-h-0 shrink-0 overflow-hidden border-l border-slate-200 bg-white transition-[width] duration-200 2xl:block ${
               selectedConversation &&
               contactPanelOpen
                 ? 'w-[400px]'
@@ -648,7 +660,7 @@ function ContactPanelToggle({
           ? 'Ocultar informações do cliente'
           : 'Mostrar informações do cliente'
       }
-      className="absolute right-2 top-[84px] z-20 hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-800 xl:flex"
+      className="absolute right-2 top-[84px] z-20 hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-800 2xl:flex"
     >
       {open ? (
         <PanelRightClose size={16} />

@@ -94,11 +94,11 @@ export function SeguroCRMStoryFlow() {
       <div className="pointer-events-none absolute -left-48 top-28 h-[560px] w-[560px] rounded-full bg-blue-100/65 blur-[110px]" aria-hidden="true" />
       <div className="pointer-events-none absolute -right-40 bottom-10 h-[620px] w-[620px] rounded-full bg-cyan-100/55 blur-[120px]" aria-hidden="true" />
 
-      <div className="relative mx-auto max-w-7xl px-5 pb-16 pt-24 sm:px-6 lg:pb-28 lg:pt-32">
+      <div className="relative mx-auto max-w-7xl px-4 pb-14 pt-16 sm:px-6 sm:pt-24 lg:pb-28 lg:pt-32">
         <div className="grid gap-8 lg:grid-cols-[1.12fr_.88fr] lg:items-end">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[.2em] text-blue-600"><Sparkles size={15} /> O SeguroCRM vai além do chat</div>
-            <h2 className="mt-6 max-w-4xl text-4xl font-black leading-[1.04] tracking-[-.055em] sm:text-6xl lg:text-7xl">
+            <h2 className="mt-6 max-w-4xl text-3xl font-black leading-[1.08] tracking-[-.045em] sm:text-6xl lg:text-7xl">
               Você já viu como atende.<br /><span className="text-blue-600">Agora descubra tudo o que conecta.</span>
             </h2>
           </div>
@@ -107,7 +107,7 @@ export function SeguroCRMStoryFlow() {
           </p>
         </div>
 
-        <div aria-label="Fluxo da operação" className="mt-12 flex flex-wrap items-center gap-2 sm:gap-4">
+        <div aria-label="Fluxo da operação" className="mt-8 flex flex-wrap items-center gap-2 sm:gap-4">
           {pills.map(({ label, icon: PillIcon }, index) => (
             <div key={label} className="flex items-center gap-2 sm:gap-4">
               <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-600 sm:text-sm"><PillIcon size={17} className="text-blue-600" />{label}</span>
@@ -116,8 +116,8 @@ export function SeguroCRMStoryFlow() {
           ))}
         </div>
 
-        <div className="mt-14 grid gap-7 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-12">
-          <nav className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:py-6" aria-label="Explore as áreas da plataforma">
+        <div className="mt-9 grid gap-5 sm:mt-14 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-12">
+          <nav className="flex gap-1 overflow-x-auto overscroll-x-contain pb-3 lg:flex-col lg:overflow-visible lg:py-6" aria-label="Explore as áreas da plataforma">
             {stories.map((item, index) => {
               const ItemIcon = item.icon
               const selected = active === index
@@ -135,16 +135,16 @@ export function SeguroCRMStoryFlow() {
             <div className={`absolute -inset-2 rounded-[40px] bg-gradient-to-br ${story.theme} opacity-15 blur-2xl`} aria-hidden="true" />
             <AnimatePresence mode="wait">
               <motion.div key={story.number} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.23 }}
-                className={`relative overflow-hidden rounded-[30px] bg-gradient-to-br ${story.theme} p-7 text-white shadow-[0_35px_100px_-48px_rgba(9,26,55,.7)] sm:rounded-[40px] sm:p-12 lg:min-h-[540px] lg:p-14`}>
+                className={`relative overflow-hidden rounded-[24px] bg-gradient-to-br ${story.theme} p-5 text-white shadow-[0_35px_100px_-48px_rgba(9,26,55,.7)] sm:rounded-[40px] sm:p-12 lg:min-h-[540px] lg:p-14`}>
                 <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-80 w-80 rounded-full border-[44px] border-white/[.055]" />
                 <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -right-12 h-72 w-72 rounded-full border-[46px] border-white/[.05]" />
                 <div className="relative grid gap-10 md:grid-cols-[1.25fr_.75fr] md:items-end">
                   <div>
                     <span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[.21em] text-sky-200"><Icon size={17} /> {story.eyebrow}</span>
-                    <h3 className="mt-8 max-w-xl text-3xl font-black leading-[1.08] tracking-[-.04em] sm:text-5xl">
+                    <h3 className="mt-6 max-w-xl text-2xl font-black leading-[1.08] tracking-[-.04em] sm:text-5xl">
                       {story.title} <span className="text-sky-300">{story.accent}</span>
                     </h3>
-                    <p className="mt-6 max-w-lg text-sm leading-7 text-slate-200 sm:text-base">{story.description}</p>
+                    <p className="mt-4 max-w-lg text-sm leading-7 text-slate-200 sm:text-base">{story.description}</p>
                     <a href="#funcionalidades" className="mt-9 inline-flex items-center gap-2 border-b border-sky-300/70 pb-2 text-xs font-black uppercase tracking-widest text-white transition hover:text-sky-200">Explorar os recursos <ArrowUpRight size={17} /></a>
                   </div>
                   <div className="relative border-t border-white/20 pt-7 md:border-l md:border-t-0 md:pl-8 md:pt-0">

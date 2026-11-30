@@ -41,7 +41,6 @@ import WhatsAppDemo from "./components/WhatsAppDemo/WhatsAppDemo";
 import { SeguroCRMVisualHero, SeguroCRMFeatureExplorer, SeguroCRMClosingPitch } from "./HomePageFuncionalidades";
 import { SeguroCRMStoryFlow } from "./components/WhatsAppDemo/SeguroCRMStoryFlow";
 
-
 // ======================================================
 // CONFIGURAÇÕES COMERCIAIS
 // ======================================================
@@ -506,7 +505,7 @@ function Navbar({
             <div className="leading-none">
               <div className="text-lg font-black uppercase tracking-tighter">
                 Seguro
-                <span className="text-blue-600">
+                <span className="text-blue-400">
                   CRM
                 </span>
               </div>
@@ -554,7 +553,7 @@ function Navbar({
               onClick={onLogin}
               className={`text-[11px] font-black uppercase tracking-[0.12em] transition-colors hover:text-blue-500 ${
                 scrolled
-                  ? "text-zinc-600"
+                  ? "text-zinc-200"
                   : "text-zinc-300"
               }`}
             >

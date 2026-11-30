@@ -1934,14 +1934,14 @@ const timelineItems =
 
     return (<main className="flex h-full min-w-0 flex-1 flex-col bg-gray-50">
     <header className="relative z-20 shrink-0 border-b bg-white">
-        <div className="flex min-h-[76px] items-center gap-3 px-4">
-        {onBack && (<button type="button" onClick={onBack} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-600 transition hover:bg-gray-100 md:hidden" aria-label="Voltar para conversas">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 sm:min-h-[76px] sm:flex-nowrap sm:gap-3 sm:px-4">
+        {onBack && (<button type="button" onClick={onBack} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-gray-50 text-gray-700 transition hover:bg-gray-100 lg:hidden" aria-label="Voltar para conversas">
             <ArrowLeft size={20}/>
             </button>)}
         <div className="flex min-w-0 flex-1 items-center gap-3">
             
             
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 font-semibold text-gray-600">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 font-semibold text-gray-600 sm:h-11 sm:w-11">
             {avatarUrl && !avatarComErro ? (
                 <img
                 src={avatarUrl}
@@ -1995,8 +1995,8 @@ const timelineItems =
             </p>
             </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-            {onOpenContactPanel && (<div className="xl:hidden">
+        <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-gray-100 pt-2 sm:w-auto sm:flex-nowrap sm:border-0 sm:pt-0">
+            {onOpenContactPanel && (<div className="2xl:hidden">
                 <HeaderIconButton title="Informações do contato" onClick={onOpenContactPanel}>
                 <UserRound size={18}/>
                 </HeaderIconButton>
@@ -2018,12 +2018,12 @@ const timelineItems =
                   : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}
               >
                 <UserRound size={15} className="shrink-0" />
-                <span className="min-w-0 truncate">
+                <span className="hidden min-w-0 truncate sm:inline">
                   {ramalAtivo
                     ? identificarAtendente(ramal.estado?.operador_ativo_id)
                     : (responsavel?.name || 'Sem responsável')}
                 </span>
-                <ChevronDown size={13} className="shrink-0" />
+                <ChevronDown size={13} className="hidden shrink-0 sm:block" />
               </button>
               {activeMenu === 'atendimento' && (
                 <PainelGestaoAtendimento
@@ -2138,7 +2138,7 @@ const timelineItems =
     <div
     ref={messagesContainerRef}
     onScroll={handleMessagesScroll}
-    className="min-h-0 flex-1 overflow-y-auto bg-[#efeae2] p-4"
+    className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#efeae2] p-2 sm:p-4"
     style={{
         backgroundImage: "url('/whatsapp-bg.png')",
         backgroundRepeat: 'repeat',
