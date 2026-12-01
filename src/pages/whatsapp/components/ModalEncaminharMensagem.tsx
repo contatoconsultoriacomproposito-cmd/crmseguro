@@ -426,6 +426,9 @@ function getMediaLabel(
   type: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'sticker':
+      return 'Figurinha'
+
     case 'image':
       return '📷 Imagem'
 

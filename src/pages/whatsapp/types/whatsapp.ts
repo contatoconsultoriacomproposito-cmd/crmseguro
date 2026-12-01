@@ -3,6 +3,7 @@ export type WhatsAppProviderName = 'mock' | 'zapi' | 'dapi' | 'meta'
 export type MessageType =
   | 'text'
   | 'image'
+  | 'sticker'
   | 'audio'
   | 'video'
   | 'document'

@@ -30,7 +30,7 @@ interface AutomationHistory {
   preQualificationExecuted: boolean
   routingExecuted: boolean
 }
-type AttachmentType = 'image' | 'video' | 'audio' | 'document'
+type AttachmentType = 'image' | 'video' | 'audio' | 'document' | 'sticker'
 interface RecordedAudioDraft {
   file: File
   url: string
@@ -272,7 +272,8 @@ export default function MessageComposer({
   }
 
   const sendAttachmentFile = (
-  file: File
+  file: File,
+  attachmentType: AttachmentType = 'document'
 ) => {
   if (
     !file ||
@@ -285,7 +286,7 @@ export default function MessageComposer({
   const type =
     getMessageTypeFromFile(
       file,
-      'document'
+      attachmentType
     )
 
   const objectUrl =
@@ -374,6 +375,20 @@ export default function MessageComposer({
      */
     event.target.value = ''
 
+    if (selectedAttachmentType === 'sticker') {
+      if (replyMessage) { toast.error('Cancele a resposta antes de enviar uma figurinha.'); return }
+      if (file.type !== 'image/webp' || file.size < 12 || file.size > 1024 * 1024) {
+        toast.error('Selecione uma figurinha WebP de até 1 MB.'); return
+      }
+      void file.slice(0, 12).arrayBuffer().then(buffer => {
+        const bytes = new Uint8Array(buffer)
+        if (String.fromCharCode(...bytes.slice(0,4)) !== 'RIFF' || String.fromCharCode(...bytes.slice(8,12)) !== 'WEBP') {
+          toast.error('O arquivo não é WebP válido.'); return
+        }
+        sendAttachmentFile(file, 'sticker')
+      }).catch(() => toast.error('Não foi possível ler a figurinha.'))
+      return
+    }
     sendAttachmentFile(file)
   }
 
@@ -1240,6 +1255,7 @@ function ReplyPreview({
   )
 }
 function getReplyPreviewText(message: WhatsAppMessage): string {
+  if (message.type === 'sticker') return 'Figurinha'
   if (message.text?.trim()) {
     return message.text.trim()
   }
@@ -1311,6 +1327,12 @@ function AttachmentMenu({
         onClick={() =>
           onSelect('image')
         }
+      />
+      <AttachmentMenuItem
+        icon={<Image size={16} />}
+        label="Figurinha"
+        description="WEBP estático ou animado"
+        onClick={() => onSelect('sticker')}
       />
       <AttachmentMenuItem
         icon={<Video size={16} />}
@@ -1735,6 +1757,7 @@ function RecordedAudioPreview({
   )
 }
 function getMessageTypeFromFile(file: File, fallback: AttachmentType): MessageType {
+  if (fallback === 'sticker') return 'sticker'
   if (file.type.startsWith('image/')) {
     return 'image'
   }
@@ -1756,6 +1779,7 @@ function getMessageTypeFromFile(file: File, fallback: AttachmentType): MessageTy
   return 'document'
 }
 function getFileAccept(type: AttachmentType): string {
+  if (type === 'sticker') return 'image/webp,.webp'
   if (type === 'image') {
     return 'image/*'
   }

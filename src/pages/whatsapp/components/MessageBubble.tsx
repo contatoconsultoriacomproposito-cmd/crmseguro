@@ -242,6 +242,7 @@ export default function MessageBubble({
       return
     }
 
+
     onForward?.(message)
 
     setMenuOpen(false)
@@ -429,6 +430,8 @@ export default function MessageBubble({
                     }
                   )}
                 </div>
+              ) : message.type === 'sticker' ? (
+                <MediaMessage media={{ ...message.media, type: 'sticker', url: message.media?.url || '' }} />
               ) : message.media ? (
               <>
                 <div className="relative overflow-hidden rounded-lg">
@@ -553,6 +556,7 @@ export default function MessageBubble({
             canUseActions && (
               <MessageMoreMenu
                 sent={sent}
+                canForward={true}
                 onForward={
                   handleForward
                 }
@@ -655,8 +659,7 @@ function ReplyReference({
     'Mensagem'
 
   const previewText =
-    replyTo.text ||
-    getReplyTypeLabel(replyTo.type)
+    replyTo.type === 'sticker' ? 'Figurinha' : (replyTo.text || getReplyTypeLabel(replyTo.type))
 
   return (
     <button
@@ -688,6 +691,9 @@ function getReplyTypeLabel(
   type?: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'sticker':
+      return 'Figurinha'
+
     case 'image':
       return '📷 Imagem'
 
@@ -780,11 +786,13 @@ function MessageActionButton({
 
 function MessageMoreMenu({
   sent,
+  canForward,
   onForward,
   onCreateTask,
   onDelete,
 }: {
   sent: boolean
+  canForward: boolean
   onForward: () => void
   onCreateTask: () => void
   onDelete: () => void
@@ -797,13 +805,13 @@ function MessageMoreMenu({
           : 'left-0'
       }`}
     >
-      <MenuItem
-        icon={
-          <Forward size={15} />
-        }
-        label="Encaminhar"
-        onClick={onForward}
-      />
+      {canForward && (
+        <MenuItem
+          icon={<Forward size={15} />}
+          label="Encaminhar"
+          onClick={onForward}
+        />
+      )}
 
       <div className="my-1 border-t border-gray-100" />
 

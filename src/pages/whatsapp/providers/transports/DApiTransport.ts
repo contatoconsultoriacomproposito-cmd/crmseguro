@@ -360,10 +360,9 @@ export class DApiTransport
       )
     }
 
-    const providerMessageId =
-      extractDapiMediaMessageId(
-        response
-      )
+    const providerMessageId = data.type === 'sticker'
+      ? stringValue(response.providerMessageId)
+      : extractDapiMediaMessageId(response)
 
     const commandId =
       extractDapiCommandId(

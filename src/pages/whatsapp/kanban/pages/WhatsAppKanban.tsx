@@ -1340,6 +1340,8 @@ function getMessagePreview(
     return 'Sem mensagens'
   }
 
+  if (message.type === 'sticker') return 'Figurinha'
+
   if (message.text?.trim()) {
     return message.text.trim()
   }

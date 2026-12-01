@@ -28,7 +28,7 @@ import {
 
 interface SupabaseMidia {
   id: string
-  type: 'image' | 'audio' | 'video' | 'document'
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker'
   name: string | null
   size: number | null
   mime_type: string | null
@@ -43,6 +43,7 @@ interface SupabaseMensagem {
   type:
     | 'text'
     | 'image'
+    | 'sticker'
     | 'audio'
     | 'video'
     | 'document'
@@ -111,7 +112,7 @@ interface InboxConversationRpcRow {
     id: string
     conversa_id: string
     direction: 'inbound' | 'outbound'
-    type: 'text' | 'image' | 'audio' | 'video' | 'document' | 'contact'
+    type: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'contact'
     text: string | null
     timestamp: string
     status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
@@ -120,7 +121,7 @@ interface InboxConversationRpcRow {
 
     media: {
       id: string
-      type: 'image' | 'audio' | 'video' | 'document'
+      type: 'image' | 'audio' | 'video' | 'document' | 'sticker'
       name: string | null
       size: number | null
     } | null
@@ -1922,6 +1923,9 @@ async sendContactMessage(
 ): Promise<WhatsAppMessage> {
   
   const messageType = data.type || 'text'
+  if (messageType === 'sticker' && (!data.file || data.file.type !== 'image/webp' || data.replyToProviderMessageId)) {
+    throw new Error('Selecione uma figurinha WebP sem resposta vinculada.')
+  }
   const messageText = data.text?.trim() || ''
 
   
@@ -2022,6 +2026,7 @@ async sendContactMessage(
   const transportProvider =
     instancia.provider as WhatsAppTransportName
 
+  if (messageType === 'sticker' && transportProvider !== 'dapi') throw new Error('Figurinhas exigem conexão D-API.')
   const transport =
     getWhatsAppTransport(
       transportProvider
@@ -2808,6 +2813,8 @@ async sendContactMessage(
     const messageText =
       sourceMessage.text?.trim() || ''
 
+
+
     if (messageType === 'text') {
       return this.sendMessage({
         conversationId: destinationConversationId,
@@ -2950,6 +2957,7 @@ async sendContactMessage(
 
     const transportProvider =
       instancia.provider as WhatsAppTransportName
+    if (messageType === 'sticker' && transportProvider !== 'dapi') throw new Error('Figurinhas exigem conexão D-API.')
     const transport =
       getWhatsAppTransport(transportProvider)
     const transportInstance = {
@@ -3590,6 +3598,8 @@ function getForwardMediaFileName(
   type: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'sticker':
+      return 'figurinha.webp'
     case 'image':
       return 'imagem-encaminhada.jpg'
 
@@ -3611,6 +3621,8 @@ function getForwardMediaMimeType(
   type: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'sticker':
+      return 'image/webp'
     case 'image':
       return 'image/jpeg'
 

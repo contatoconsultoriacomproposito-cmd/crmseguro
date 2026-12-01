@@ -360,6 +360,10 @@ interface MessagePreviewData {
 function getMessagePreview(message?: WhatsAppConversation['lastMessage']): MessagePreviewData {
   if (!message) return { text: 'Nenhuma mensagem' }
 
+  if (message.type === 'sticker') {
+    return { text: 'Figurinha', icon: <Image size={12} className="shrink-0 text-slate-400" /> }
+  }
+
   if (message.type === 'image') {
     return {
       text: message.text || 'Imagem',

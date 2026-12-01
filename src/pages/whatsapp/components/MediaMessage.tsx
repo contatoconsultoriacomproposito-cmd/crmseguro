@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { WhatsAppMedia } from '../types/whatsapp'
 import {
   ExternalLink,
@@ -16,7 +17,7 @@ export default function MediaMessage({
   media,
 }: MediaMessageProps) {
   return (
-    <div className="min-w-[220px] max-w-full">
+    <div className={media.type === 'sticker' ? 'w-36 max-w-full' : 'min-w-[220px] max-w-full'}>
       <MediaContent media={media} />
     </div>
   )
@@ -31,6 +32,10 @@ function MediaContent({
     typeof media.url === 'string'
       ? media.url.trim()
       : ''
+
+  if (media.type === 'sticker') {
+    return <StickerMedia key={url} url={url} />
+  }
 
   if (!url) {
     return (
@@ -81,6 +86,19 @@ function MediaContent({
       url={url}
     />
   )
+}
+
+function StickerMedia({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false)
+  if (!url || failed) {
+    return (
+      <div role="status" className="flex h-24 items-center justify-center gap-2 text-center text-xs text-gray-500">
+        <ImageIcon size={16} />
+        <span>{failed ? 'Figurinha indisponível' : 'Figurinha aguardando mídia'}</span>
+      </div>
+    )
+  }
+  return <img src={url} alt="Figurinha" onError={() => setFailed(true)} className="mx-auto h-36 w-36 max-w-full object-contain" />
 }
 
 function MediaLoading({

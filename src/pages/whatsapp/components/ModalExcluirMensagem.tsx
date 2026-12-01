@@ -69,13 +69,10 @@ export default function ModalExcluirMensagem({
               </p>
 
               {(message.text ||
-                message.media) && (
+                message.media || message.type === 'sticker') && (
                 <div className="mt-3 rounded-lg border border-red-100 bg-white/70 p-3">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-gray-700">
-                    {message.text ||
-                      getMediaLabel(
-                        message.type
-                      )}
+                    {message.type === 'sticker' ? 'Figurinha' : (message.text || getMediaLabel(message.type))}
                   </p>
                 </div>
               )}
@@ -122,6 +119,9 @@ function getMediaLabel(
   type: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'sticker':
+      return 'Figurinha'
+
     case 'image':
       return '📷 Imagem'
 
