@@ -238,7 +238,7 @@ export default function MessageBubble({
   }
 
   const handleForward = () => {
-    if (!canUseActions) {
+    if (!canUseActions || message.type === 'sticker') {
       return
     }
 
@@ -479,6 +479,15 @@ export default function MessageBubble({
                   </p>
                 )}
               </>
+            ) : ['image', 'video', 'audio', 'document'].includes(message.type) ? (
+              <>
+                <MediaMessage media={{ type: message.type, url: '' }} />
+                {message.text && (
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-5">
+                    {message.text}
+                  </p>
+                )}
+              </>
             ) : (
               <p className="whitespace-pre-wrap break-words text-sm leading-5">
                 {message.text}
@@ -556,7 +565,7 @@ export default function MessageBubble({
             canUseActions && (
               <MessageMoreMenu
                 sent={sent}
-                canForward={true}
+                canForward={message.type !== 'sticker'}
                 onForward={
                   handleForward
                 }

@@ -3,7 +3,6 @@ import type { WhatsAppMedia } from '../types/whatsapp'
 import {
   ExternalLink,
   FileText,
-  Loader2,
   Image as ImageIcon,
   Video,
   AudioLines,
@@ -119,12 +118,12 @@ function MediaLoading({
 
   const label =
     type === 'image'
-      ? 'Carregando imagem...'
+      ? 'Imagem aguardando disponibilidade'
       : type === 'video'
-        ? 'Carregando vídeo...'
+        ? 'Vídeo aguardando disponibilidade'
         : type === 'audio'
-          ? 'Carregando áudio...'
-          : 'Carregando documento...'
+          ? 'Áudio aguardando disponibilidade'
+          : 'Documento aguardando disponibilidade'
 
   return (
     <div className="flex min-h-[64px] min-w-[220px] items-center gap-3 rounded-lg border border-gray-200 bg-white/70 px-3 py-3">
@@ -140,12 +139,7 @@ function MediaLoading({
         ) : null}
 
         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-gray-400">
-          <Loader2
-            size={13}
-            className="animate-spin"
-          />
-
-          <span>{label}</span>
+          <span role="status">{label}</span>
         </div>
       </div>
     </div>
