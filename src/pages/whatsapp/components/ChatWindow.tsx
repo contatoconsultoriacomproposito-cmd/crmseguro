@@ -35,7 +35,7 @@ import { CallModal } from './CallModal';
 import { criarLigacaoWhatsApp, marcarLigacaoIniciada, marcarLigacaoTocando, marcarLigacaoAtendida, finalizarLigacaoWhatsApp, marcarLigacaoFalhou } from '../services/whatsappCallService';
 import { uploadCallRecording } from '../services/callRecordingService';
 import CallTimelineItem from './CallTimelineItem';
-import { useWhatsAppTimeline } from '../hooks/useWhatsAppTimeline';
+import { useWhatsAppTimeline, foiMensagemExcluida } from '../hooks/useWhatsAppTimeline';
 import { mapearTimelineWhatsApp, type WhatsAppTimelineRenderable } from '../services/whatsappTimelineMapper';
 import ModalCriarTarefaWhatsApp from './ModalCriarTarefaWhatsApp';
 import { criarTarefaWhatsApp } from '../services/whatsappTaskService';
@@ -177,6 +177,8 @@ export default function ChatWindow({
     };
 
 
+    const escopoDelete = escopo('atendimento.conversas', 'delete');
+    const escopoRead = escopo('atendimento.conversas', 'read');
     const escopoInteract = escopo(
         'atendimento.conversas',
         'interact'
@@ -206,6 +208,7 @@ export default function ChatWindow({
     const {
     messages,
     send,
+    removerMensagem: removerMensagemLocal,
     } = useMessages(
     conversation?.id,
     onMarkedAsRead
@@ -360,6 +363,11 @@ export default function ChatWindow({
         ? souOperadorRamal && (escopoInteract === 'assigned' || escopoInteract === 'tenant')
         : podeExecutarEscopoConversa(escopoInteract);
 
+    const perfilExclusaoTotal = userProfile?.tipo_usuario === 'CORRETORA' || userProfile?.tipo_usuario === 'ADMIN';
+    const podeExcluirMensagem = !ramal.carregando && !ramal.erro &&
+        (perfilExclusaoTotal || (escopoDelete === 'assigned' && (escopoRead === 'assigned' || escopoRead === 'tenant'))) &&
+        (ramalAtivo ? souOperadorRamal : perfilExclusaoTotal || acessoInstanciaAtribuida);
+
     const podeAlterarResponsavel =
         !ramalAtivo && podeExecutarEscopoConversa(escopoAssign);
 
@@ -390,6 +398,7 @@ export default function ChatWindow({
         setModalTransferenciaAberto(false);
         setModalDocumentoAberto(false);
         setReplyMessage(null);
+        setDeleteMessage(null);
         }, [
         conversation?.id,
         conversation?.assignedUserId,
@@ -602,6 +611,7 @@ const handleForwardMessage = (
 const handleDeleteMessage = (
   message: WhatsAppMessage
 ) => {
+  if (!podeExcluirMensagem || message.conversationId !== conversation?.id) return
   setDeleteMessage(message)
 }
 const handleConfirmForward =
@@ -639,34 +649,38 @@ try {
 }
   }
 const handleConfirmDelete = async () => {
-  if (
-!deleteMessage ||
-deletingMessage
-  ) {
-return
-  }
+  if (!deleteMessage || deletingMessage || !conversation || !podeExcluirMensagem || deleteMessage.conversationId !== conversation.id) return
+  const alvo = deleteMessage
   try {
-setDeletingMessage(true)
-console.log(
-  'Excluir mensagem:',
-  deleteMessage
-)
-toast.success(
-  'Mensagem excluída.'
-)
-setDeleteMessage(null)
+    setDeletingMessage(true)
+    const { data, error } = await supabase.functions.invoke('b2-media', {
+      body: { action: 'whatsapp-message-delete', messageId: alvo.id, conversationId: alvo.conversationId },
+    })
+    if (error) {
+      let mensagem = 'Não foi possível excluir a mensagem.'
+      try {
+        const contexto = (error as { context?: Response }).context
+        const resposta = await contexto?.clone().json()
+        if (typeof resposta?.error === 'string') mensagem = resposta.error
+      } catch { /* usa mensagem padrão */ }
+      throw new Error(mensagem)
+    }
+    if (data?.success !== true || data?.messageId !== alvo.id || data?.conversationId !== alvo.conversationId) {
+      throw new Error(data?.error || 'Exclusão não confirmada pelo servidor.')
+    }
+    timeline.removerMensagem(alvo.id)
+    removerMensagemLocal(alvo.id)
+    setReplyMessage(current => current?.id === alvo.id ? null : current)
+    setDeleteMessage(current => current?.id === alvo.id ? null : current)
+    toast.success(data.sharedFilePreserved ? 'Mensagem excluída. Arquivo compartilhado preservado.' : 'Mensagem excluída.')
   } catch (error) {
-console.error(
-  'Erro ao excluir mensagem:',
-  error
-)
-toast.error(
-  'Não foi possível excluir a mensagem.'
-)
+    console.error('Erro ao excluir mensagem:', error)
+    toast.error(error instanceof Error ? error.message : 'Não foi possível excluir a mensagem.')
   } finally {
-setDeletingMessage(false)
+    setDeletingMessage(false)
   }
 }
+
 const timelineItems =
   useMemo<
     WhatsAppTimelineRenderable[]
@@ -1018,6 +1032,7 @@ const timelineItems =
            * Caso a timeline ainda estivesse sem
            * URL, ela já foi hidratada acima.
            */
+          if (foiMensagemExcluida(message.id)) return false
           if (
             idsMensagensTimeline.has(
               message.id
@@ -2176,6 +2191,7 @@ const timelineItems =
         key={item.key}
         message={item.message}
         actionsEnabled={podeInteragir}
+        deleteEnabled={podeExcluirMensagem}
         onReply={setReplyMessage}
         onNavigateToMessage={
             handleNavigateToMessage

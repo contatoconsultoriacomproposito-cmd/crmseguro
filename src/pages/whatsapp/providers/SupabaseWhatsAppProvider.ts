@@ -48,6 +48,7 @@ interface SupabaseMensagem {
     | 'video'
     | 'document'
     | 'contact'
+    | 'location'
   text: string | null
   timestamp: string
   status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
@@ -112,7 +113,7 @@ interface InboxConversationRpcRow {
     id: string
     conversa_id: string
     direction: 'inbound' | 'outbound'
-    type: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'contact'
+    type: 'text' | 'image' | 'audio' | 'video' | 'document' | 'sticker' | 'contact' | 'location'
     text: string | null
     timestamp: string
     status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
@@ -1923,6 +1924,9 @@ async sendContactMessage(
 ): Promise<WhatsAppMessage> {
   
   const messageType = data.type || 'text'
+  if (['location', 'sticker'].includes(messageType)) {
+    throw new Error('Envio deste tipo de mensagem desabilitado no CRM.')
+  }
   if (messageType === 'sticker' && (!data.file || data.file.type !== 'image/webp' || data.replyToProviderMessageId)) {
     throw new Error('Selecione uma figurinha WebP sem resposta vinculada.')
   }
@@ -2810,6 +2814,9 @@ async sendContactMessage(
 
     const messageType =
       sourceMessage.type as WhatsAppMessage['type']
+    if (['location', 'sticker'].includes(messageType)) {
+      throw new Error('Encaminhamento deste tipo de mensagem desabilitado no CRM.')
+    }
     const messageText =
       sourceMessage.text?.trim() || ''
 

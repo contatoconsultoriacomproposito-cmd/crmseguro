@@ -1340,6 +1340,7 @@ function getMessagePreview(
     return 'Sem mensagens'
   }
 
+  if (message.type === 'location') return '📍 Localização'
   if (message.type === 'sticker') return 'Figurinha'
 
   if (message.text?.trim()) {

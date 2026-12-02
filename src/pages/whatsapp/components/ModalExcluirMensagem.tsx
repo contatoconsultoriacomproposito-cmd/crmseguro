@@ -65,14 +65,14 @@ export default function ModalExcluirMensagem({
               </p>
 
               <p className="mt-1 text-xs text-red-700/80">
-                A mensagem selecionada será excluída.
+                A mensagem selecionada será excluída do SeguroCRM. Ela permanecerá no WhatsApp original.
               </p>
 
               {(message.text ||
-                message.media || message.type === 'sticker') && (
+                message.media || message.type === 'sticker' || message.type === 'location') && (
                 <div className="mt-3 rounded-lg border border-red-100 bg-white/70 p-3">
                   <p className="line-clamp-3 whitespace-pre-wrap break-words text-xs text-gray-700">
-                    {message.type === 'sticker' ? 'Figurinha' : (message.text || getMediaLabel(message.type))}
+                    {message.type === 'location' ? 'Localização' : message.type === 'sticker' ? 'Figurinha' : (message.text || getMediaLabel(message.type))}
                   </p>
                 </div>
               )}

@@ -447,9 +447,8 @@ useEffect(() => {
               .lastMessage?.timestamp
 
           const lastMessageChanged =
-            Boolean(newLastMessageAt) &&
-            newLastMessageAt !==
-              currentLastMessageAt
+            newLastMessageAt !== undefined &&
+            (newLastMessageAt ?? null) !== (currentLastMessageAt ?? null)
 
           if (
             statusChanged ||
@@ -497,11 +496,15 @@ useEffect(() => {
           table: 'whatsapp_mensagens',
         },
         payload => {
-          promoteConversationFromMessage(
-            payload.new
-          )
+          promoteConversationFromMessage(payload.new)
         }
       )
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'whatsapp_mensagens' }, payload => {
+        const id = payload.old?.id
+        if (typeof id === 'string' && conversationsRef.current.some(conversation => conversation.lastMessage?.id === id)) {
+          scheduleSilentReload()
+        }
+      })
 
       .on(
         'postgres_changes',

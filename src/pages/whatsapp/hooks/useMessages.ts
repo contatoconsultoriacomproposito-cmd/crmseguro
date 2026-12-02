@@ -477,7 +477,14 @@ export function useMessages(
     }
   }, [clearOptimisticMessages])
 
+  const removerMensagem = useCallback((messageId: string) => {
+    optimisticMessagesRef.current.delete(messageId)
+    revokeObjectUrl(messageId)
+    setMessages(current => current.filter(message => message.id !== messageId))
+  }, [revokeObjectUrl])
+
   return {
+    removerMensagem,
     messages,
     loading: false,
     error,

@@ -32,6 +32,7 @@ export interface PermissoesConversas {
   read: EscopoConversa;
   start: EscopoConversa;
   interact: EscopoConversa;
+  delete: EscopoConversa;
   assign: EscopoConversa;
   manage: EscopoConversa;
   call: EscopoConversa;
@@ -63,6 +64,7 @@ export const PERMISSOES_CONVERSAS_PADRAO: PermissoesConversas = {
   read: "none",
   start: "none",
   interact: "none",
+  delete: "none",
   assign: "none",
   manage: "none",
   call: "none",
@@ -396,6 +398,11 @@ export const ACOES_CONVERSAS: Array<{
       "Enviar mensagens, mídias e áudios, responder, reagir e encaminhar mensagens.",
   },
   {
+    key: "delete",
+    label: "Excluir mensagens",
+    descricao: "Excluir definitivamente mensagens do SeguroCRM, sem apagar no WhatsApp original.",
+  },
+  {
     key: "assign",
     label: "Alterar responsável",
     descricao:
@@ -498,6 +505,7 @@ export function normalizarPermissoesConversas(
     read: normalizarEscopoConversa(conversas.read),
     start: normalizarEscopoConversa(conversas.start),
     interact: normalizarEscopoConversa(conversas.interact),
+    delete: conversas.delete === "assigned" ? "assigned" : "none",
     assign: normalizarEscopoConversa(conversas.assign),
     manage: normalizarEscopoConversa(conversas.manage),
     call: normalizarEscopoConversa(conversas.call),

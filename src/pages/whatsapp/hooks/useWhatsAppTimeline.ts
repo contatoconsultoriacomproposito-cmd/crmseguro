@@ -47,6 +47,33 @@ interface TimelineCacheEntry {
 const timelineCache =
   new Map<string, TimelineCacheEntry>()
 
+// IDs definitivos; impedem que consultas/URLs iniciadas antes do DELETE reponham a bolha.
+const mensagensExcluidas = new Set<string>()
+export function foiMensagemExcluida(id: string): boolean {
+  return mensagensExcluidas.has(id)
+}
+function filtrarExcluidas(items: WhatsAppTimelineItem[]) {
+  return items.filter(item => item.tipo_evento !== 'MENSAGEM' || !foiMensagemExcluida(item.id))
+}
+function registrarExclusao(id: string) {
+  mensagensExcluidas.add(id)
+  for (const [key, cached] of timelineCache) {
+    timelineCache.set(key, { ...cached, items: filtrarExcluidas(cached.items) })
+  }
+}
+async function verificarCache(conversationId: string, items: WhatsAppTimelineItem[]) {
+  const ids = [...new Set(items.filter(item => item.tipo_evento === 'MENSAGEM').map(item => item.id))]
+  const ausentes = new Set<string>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const lote = ids.slice(i, i + 100)
+    const { data, error } = await supabase.from('whatsapp_mensagens').select('id').eq('conversa_id', conversationId).in('id', lote)
+    if (error) throw error
+    const presentes = new Set((data || []).map(row => row.id))
+    for (const id of lote) if (!presentes.has(id)) ausentes.add(id)
+  }
+  return ausentes
+}
+
 function ordenarTimeline(
   items: WhatsAppTimelineItem[]
 ): WhatsAppTimelineItem[] {
@@ -85,7 +112,7 @@ function normalizarTimeline(
   items: WhatsAppTimelineItem[]
 ): WhatsAppTimelineItem[] {
   return ordenarTimeline(
-    deduplicarTimeline(items)
+    deduplicarTimeline(filtrarExcluidas(items))
   )
 }
 
@@ -104,7 +131,7 @@ function obterCacheTimeline(
     return null
   }
 
-  return cached
+  return { ...cached, items: filtrarExcluidas(cached.items) }
 }
 
 function salvarCacheTimeline(
@@ -116,7 +143,7 @@ function salvarCacheTimeline(
   timelineCache.set(
     conversationId,
     {
-      items,
+      items: filtrarExcluidas(items),
       hasMore,
       cursor,
       expiresAt:
@@ -237,6 +264,13 @@ export function useWhatsAppTimeline(
 
   const requestSequenceRef =
     useRef(0)
+  const activeConversationRef = useRef(conversationId)
+  activeConversationRef.current = conversationId
+  const removerMensagem = useCallback((id: string) => {
+    if (!id) return
+    registrarExclusao(id)
+    setItems(current => filtrarExcluidas(current))
+  }, [])
 
   const realtimeRefreshRef =
     useRef<ReturnType<
@@ -291,6 +325,7 @@ export function useWhatsAppTimeline(
 
       const requestSequence =
         ++requestSequenceRef.current
+      setLoadingOlder(false)
 
       const cached =
         obterCacheTimeline(
@@ -336,6 +371,7 @@ export function useWhatsAppTimeline(
           null,
           PAGE_SIZE
         )
+      const ausentes = await verificarCache(conversationId, cached.items)
 
       /*
        * Se o usuário trocou de conversa
@@ -343,6 +379,7 @@ export function useWhatsAppTimeline(
        * ignoramos a resposta antiga.
        */
       if (
+        activeConversationRef.current !== conversationId ||
         requestSequence !==
         requestSequenceRef.current
       ) {
@@ -373,8 +410,8 @@ export function useWhatsAppTimeline(
        */
       const merged =
         mesclarPreservandoAtual(
-          snapshotAtual,
-          pagina.items
+          snapshotAtual.filter(item => item.tipo_evento !== 'MENSAGEM' || !ausentes.has(item.id)),
+          pagina.items.filter(item => item.tipo_evento !== 'MENSAGEM' || !ausentes.has(item.id))
         )
 
       setItems(merged)
@@ -403,6 +440,7 @@ export function useWhatsAppTimeline(
       const itensNovos =
         pagina.items.filter(
           item =>
+            (item.tipo_evento !== 'MENSAGEM' || !ausentes.has(item.id)) &&
             !chavesAntes.has(
               item.cursor_chave
             )
@@ -427,6 +465,7 @@ export function useWhatsAppTimeline(
         )
 
       if (
+        activeConversationRef.current !== conversationId ||
         requestSequence !==
         requestSequenceRef.current
       ) {
@@ -479,6 +518,7 @@ export function useWhatsAppTimeline(
           )
 
         if (
+          activeConversationRef.current !== conversationId ||
           requestSequence !==
           requestSequenceRef.current
         ) {
@@ -540,6 +580,7 @@ export function useWhatsAppTimeline(
           )
 
         if (
+          activeConversationRef.current !== conversationId ||
           requestSequence !==
           requestSequenceRef.current
         ) {
@@ -564,6 +605,7 @@ export function useWhatsAppTimeline(
         })
       } catch (err) {
         if (
+          activeConversationRef.current !== conversationId ||
           requestSequence !==
           requestSequenceRef.current
         ) {
@@ -579,6 +621,7 @@ export function useWhatsAppTimeline(
         )
       } finally {
         if (
+          activeConversationRef.current === conversationId &&
           requestSequence ===
           requestSequenceRef.current
         ) {
@@ -608,6 +651,8 @@ export function useWhatsAppTimeline(
       setLoadingOlder(true)
       setError(null)
 
+      const sequence = requestSequenceRef.current
+      const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
       try {
         const pagina =
           await buscarTimelineWhatsApp(
@@ -615,6 +660,7 @@ export function useWhatsAppTimeline(
             cursor,
             PAGE_SIZE
           )
+        if (!atual()) return
 
         /**
          * Primeiro mostra os registros rapidamente.
@@ -652,6 +698,7 @@ export function useWhatsAppTimeline(
           await resolverUrlsMidias(
             pagina.items
           )
+        if (!atual()) return
 
         setItems(current => {
           const merged =
@@ -670,6 +717,7 @@ export function useWhatsAppTimeline(
           return merged
         })
       } catch (err) {
+        if (!atual()) return
         setError(
           err instanceof Error
             ? err
@@ -678,7 +726,7 @@ export function useWhatsAppTimeline(
               )
         )
       } finally {
-        setLoadingOlder(false)
+        if (atual()) setLoadingOlder(false)
       }
     }, [
       conversationId,
@@ -693,6 +741,8 @@ export function useWhatsAppTimeline(
         return
       }
 
+      const sequence = requestSequenceRef.current
+      const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
       try {
         const pagina =
           await buscarTimelineWhatsApp(
@@ -700,6 +750,7 @@ export function useWhatsAppTimeline(
             null,
             PAGE_SIZE
           )
+        if (!atual()) return
 
         /**
          * Usamos o cache como snapshot síncrono do
@@ -764,6 +815,7 @@ export function useWhatsAppTimeline(
           await resolverUrlsMidias(
             itensNovos
           )
+        if (!atual()) return
 
         setItems(current => {
           const merged =
@@ -822,6 +874,8 @@ const resolverMidiaDaMensagem =
         return
       }
 
+      const sequence = requestSequenceRef.current
+      const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
       try {
         const pagina =
           await buscarTimelineWhatsApp(
@@ -829,6 +883,7 @@ const resolverMidiaDaMensagem =
             null,
             PAGE_SIZE
           )
+        if (!atual()) return
 
         const itemMensagem =
           pagina.items.find(
@@ -852,7 +907,11 @@ const resolverMidiaDaMensagem =
           return
         }
 
+        if (!atual()) return
+
         setItems(current => {
+          if (!atual()) return current
+
           const merged =
             mesclarResolvidos(
               current,
@@ -964,6 +1023,11 @@ const agendarAtualizacaoRecentes =
                 'whatsapp_mensagens',
             },
             payload => {
+              if (payload.eventType === 'DELETE') {
+                const id = payload.old?.id
+                if (typeof id === 'string') removerMensagem(id)
+                return
+              }
               if (
                 payload.eventType !==
                   'INSERT' &&
@@ -1107,6 +1171,7 @@ const agendarAtualizacaoRecentes =
     conversationId,
     agendarAtualizacaoRecentes,
     resolverMidiaDaMensagem,
+    removerMensagem,
   ])
 
   return {
@@ -1117,6 +1182,7 @@ const agendarAtualizacaoRecentes =
     error,
     carregarAnteriores,
     atualizarRecentes,
+    removerMensagem,
     reload: carregarInicial,
   }
 }

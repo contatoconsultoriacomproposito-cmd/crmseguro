@@ -1241,6 +1241,7 @@ function ReplyPreview({
   )
 }
 function getReplyPreviewText(message: WhatsAppMessage): string {
+  if (message.type === 'location') return 'Localização'
   if (message.type === 'sticker') return 'Figurinha'
   if (message.text?.trim()) {
     return message.text.trim()

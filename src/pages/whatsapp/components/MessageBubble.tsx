@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   WhatsAppMessage,
   WhatsAppSharedContact,
@@ -16,6 +18,8 @@ import {
   Forward,
   ListTodo,
   Loader2,
+  MapPin,
+  ExternalLink,
   MessageSquareReply,
   SmilePlus,
   Trash2,
@@ -25,6 +29,7 @@ import {
 interface MessageBubbleProps {
   message: WhatsAppMessage
   actionsEnabled?: boolean
+  deleteEnabled?: boolean
 
   onReply?: (
     message: WhatsAppMessage
@@ -60,6 +65,7 @@ interface MessageBubbleProps {
 export default function MessageBubble({
   message,
   actionsEnabled = true,
+  deleteEnabled = false,
   onReply,
   onNavigateToMessage,
   onReact,
@@ -85,6 +91,8 @@ export default function MessageBubble({
   ] = useState<string | null>(null)
 
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const moreAnchorRef = useRef<HTMLDivElement | null>(null)
+  const moreMenuRef = useRef<HTMLDivElement | null>(null)
 
   const sent = message.direction === 'outbound'
   const isPending = message.status === 'pending'
@@ -101,6 +109,8 @@ export default function MessageBubble({
     actionsEnabled &&
     !isPending &&
     !isFailed
+
+  const canDelete = deleteEnabled && Boolean(onDelete) && !isPending && !isFailed && !isOptimistic && Boolean(message.providerMessageId)
 
   const sharedContacts =
   message.type === 'contact'
@@ -136,7 +146,9 @@ export default function MessageBubble({
 
       if (
         menuRef.current &&
-        !menuRef.current.contains(target)
+        !menuRef.current.contains(target) &&
+        !moreAnchorRef.current?.contains(target) &&
+        !moreMenuRef.current?.contains(target)
       ) {
         setMenuOpen(false)
       }
@@ -238,7 +250,7 @@ export default function MessageBubble({
   }
 
   const handleForward = () => {
-    if (!canUseActions || message.type === 'sticker') {
+    if (!canUseActions || message.type === 'sticker' || message.type === 'location') {
       return
     }
 
@@ -260,7 +272,7 @@ export default function MessageBubble({
 
 
   const handleDelete = () => {
-    if (!canUseActions) {
+    if (!canDelete) {
       return
     }
 
@@ -430,6 +442,8 @@ export default function MessageBubble({
                     }
                   )}
                 </div>
+              ) : message.type === 'location' ? (
+                <LocationMessage message={message} />
               ) : message.type === 'sticker' ? (
                 <MediaMessage media={{ ...message.media, type: 'sticker', url: message.media?.url || '' }} />
               ) : message.media ? (
@@ -561,25 +575,10 @@ export default function MessageBubble({
           )}
           </div>
 
-          {menuOpen &&
-            canUseActions && (
-              <MessageMoreMenu
-                sent={sent}
-                canForward={message.type !== 'sticker'}
-                onForward={
-                  handleForward
-                }
-                onCreateTask={
-                  handleCreateTask
-                }
-                onDelete={
-                  handleDelete
-                }
-              />
-            )}
+
         </div>
 
-                {canUseActions && (
+                {(canUseActions || canDelete) && (
           <div
             className={`relative flex shrink-0 items-center gap-0.5 self-center transition-opacity ${
               menuOpen || reactionOpen
@@ -587,6 +586,7 @@ export default function MessageBubble({
                 : 'opacity-0 group-hover:opacity-100'
             }`}
           >
+            {canUseActions && <>
             <MessageActionButton
               title="Responder"
               onClick={handleReply}
@@ -609,6 +609,8 @@ export default function MessageBubble({
               />
             )}
 
+            </>}
+            <div ref={moreAnchorRef}>
             <MessageActionButton
               title="Mais ações"
               active={menuOpen}
@@ -618,6 +620,27 @@ export default function MessageBubble({
             >
               <Ellipsis size={15} />
             </MessageActionButton>
+            </div>
+          {menuOpen &&
+            (canUseActions || canDelete) && (
+              <MessageMoreMenu
+                anchorRef={moreAnchorRef}
+                menuRef={moreMenuRef}
+                sent={sent}
+                canForward={canUseActions && message.type !== 'sticker' && message.type !== 'location'}
+                canCreateTask={canUseActions}
+                canDelete={canDelete}
+                onForward={
+                  handleForward
+                }
+                onCreateTask={
+                  handleCreateTask
+                }
+                onDelete={
+                  handleDelete
+                }
+              />
+            )}
           </div>
         )}
       </div>
@@ -654,6 +677,40 @@ export default function MessageBubble({
   )
 }
 
+function LocationMessage({ message }: { message: WhatsAppMessage }) {
+  const latitude = message.metadata?.location?.latitude
+  const longitude = message.metadata?.location?.longitude
+  const valid = typeof latitude === 'number' && Number.isFinite(latitude) &&
+    latitude >= -90 && latitude <= 90 &&
+    typeof longitude === 'number' && Number.isFinite(longitude) &&
+    longitude >= -180 && longitude <= 180
+  const mapsUrl = valid
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${latitude},${longitude}`)}`
+    : undefined
+
+  return (
+    <div className="w-[240px] max-w-full space-y-3 py-1">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+          <MapPin size={21} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-gray-900">Localização</p>
+          <p className="text-xs text-gray-500">Localização compartilhada</p>
+        </div>
+      </div>
+      {mapsUrl ? (
+        <a href={mapsUrl} target="_blank" rel="noopener noreferrer"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50">
+          Abrir no Google Maps <ExternalLink size={13} />
+        </a>
+      ) : (
+        <p className="text-xs text-gray-500">Coordenadas indisponíveis.</p>
+      )}
+    </div>
+  )
+}
+
 function ReplyReference({
   replyTo,
   sent,
@@ -668,7 +725,7 @@ function ReplyReference({
     'Mensagem'
 
   const previewText =
-    replyTo.type === 'sticker' ? 'Figurinha' : (replyTo.text || getReplyTypeLabel(replyTo.type))
+    replyTo.type === 'location' ? 'Localização' : replyTo.type === 'sticker' ? 'Figurinha' : (replyTo.text || getReplyTypeLabel(replyTo.type))
 
   return (
     <button
@@ -700,6 +757,9 @@ function getReplyTypeLabel(
   type?: WhatsAppMessage['type']
 ) {
   switch (type) {
+    case 'location':
+      return 'Localização'
+
     case 'sticker':
       return 'Figurinha'
 
@@ -794,25 +854,72 @@ function MessageActionButton({
 }
 
 function MessageMoreMenu({
+  anchorRef,
+  menuRef,
   sent,
   canForward,
+  canCreateTask,
+  canDelete,
   onForward,
   onCreateTask,
   onDelete,
 }: {
+  anchorRef: { readonly current: HTMLDivElement | null }
+  menuRef: { readonly current: HTMLDivElement | null }
   sent: boolean
   canForward: boolean
+  canCreateTask: boolean
+  canDelete: boolean
   onForward: () => void
   onCreateTask: () => void
   onDelete: () => void
 }) {
-  return (
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    const menu = menuRef.current
+    if (!anchor || !menu) return
+
+    const position = () => {
+      const rect = anchor.getBoundingClientRect()
+      const margin = 8
+      const gap = 6
+      const width = menu.offsetWidth
+      const height = menu.offsetHeight
+      const viewportWidth = document.documentElement.clientWidth
+      const viewportHeight = document.documentElement.clientHeight
+      const right = rect.right + gap
+      const left = rect.left - gap - width
+      let x = sent ? left : right
+      if (x < margin || x + width > viewportWidth - margin) {
+        const alternative = sent ? right : left
+        if (alternative >= margin && alternative + width <= viewportWidth - margin) {
+          x = alternative
+        } else {
+          x = viewportWidth - rect.right >= rect.left ? right : left
+        }
+      }
+      menu.style.left = `${Math.max(margin, Math.min(x, viewportWidth - width - margin))}px`
+      menu.style.top = `${Math.max(margin, Math.min(rect.top, viewportHeight - height - margin))}px`
+      menu.style.visibility = 'visible'
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    const observer = new ResizeObserver(position)
+    observer.observe(menu)
+    observer.observe(anchor)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+      observer.disconnect()
+    }
+  }, [anchorRef, menuRef, sent, canForward, canCreateTask, canDelete])
+
+  return createPortal(
     <div
-      className={`absolute top-full z-30 mt-1 w-[230px] overflow-hidden rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl ${
-        sent
-          ? 'right-0'
-          : 'left-0'
-      }`}
+      ref={menuRef}
+      style={{ visibility: 'hidden' }}
+      className="fixed z-[110] w-[230px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-1.5 shadow-xl"
     >
       {canForward && (
         <MenuItem
@@ -822,30 +929,20 @@ function MessageMoreMenu({
         />
       )}
 
-      <div className="my-1 border-t border-gray-100" />
-
-      <MenuItem
-        icon={
-          <ListTodo size={15} />
-        }
-        label="Criar tarefa"
-        onClick={onCreateTask}
-      />
+      {canCreateTask && <>
+        {canForward && <div className="my-1 border-t border-gray-100" />}
+        <MenuItem icon={<ListTodo size={15} />} label="Criar tarefa" onClick={onCreateTask} />
+      </>}
 
       
 
-      <div className="my-1 border-t border-gray-100" />
-
-      <MenuItem
-        icon={
-          <Trash2 size={15} />
-        }
-        label="Excluir mensagem"
-        onClick={onDelete}
-        danger
-      />
+      {canDelete && <>
+        {canCreateTask && <div className="my-1 border-t border-gray-100" />}
+        <MenuItem icon={<Trash2 size={15} />} label="Excluir mensagem" onClick={onDelete} danger />
+      </>}
       
-    </div>
+    </div>,
+    document.body
   )
 }
 

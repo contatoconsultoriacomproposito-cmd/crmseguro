@@ -1,6 +1,6 @@
 import type { WhatsAppConversation } from '../types/whatsapp'
 import type { WhatsAppAgendaCommitment } from '../services/whatsappAgendaService'
-import { CalendarDays, FileText, Image, Loader2, Mic, RefreshCw, Smartphone, UserRound, Video } from 'lucide-react'
+import { CalendarDays, FileText, Image, Loader2, MapPin, Mic, RefreshCw, Smartphone, UserRound, Video } from 'lucide-react'
 import { useEffect, useState } from 'react'
 const avatarsComErro = new Set<string>()
 
@@ -359,6 +359,10 @@ interface MessagePreviewData {
 
 function getMessagePreview(message?: WhatsAppConversation['lastMessage']): MessagePreviewData {
   if (!message) return { text: 'Nenhuma mensagem' }
+
+  if (message.type === 'location') {
+    return { text: 'Localização', icon: <MapPin size={12} className="shrink-0 text-slate-400" /> }
+  }
 
   if (message.type === 'sticker') {
     return { text: 'Figurinha', icon: <Image size={12} className="shrink-0 text-slate-400" /> }

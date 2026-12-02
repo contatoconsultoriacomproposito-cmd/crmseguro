@@ -8,6 +8,7 @@ export type MessageType =
   | 'video'
   | 'document'
   | 'contact'
+  | 'location'
 
 export type MessageDirection = 'inbound' | 'outbound'
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
@@ -71,7 +72,13 @@ export interface WhatsAppSharedContact {
   vcard?: string
 }
 
+export interface WhatsAppLocation {
+  latitude: number
+  longitude: number
+}
+
 export interface WhatsAppMessageMetadata {
+  location?: WhatsAppLocation
   contact?: WhatsAppSharedContact
   contacts?: WhatsAppSharedContact[]
 }
