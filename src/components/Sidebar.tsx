@@ -119,63 +119,27 @@ export default function Sidebar({
   // Gestão: consulta a autorização efetiva no banco, com JWT do usuário.
   // Não depende da leitura direta do JSONB de crm_usuario_permissoes,
   // que pode estar sujeita a RLS e não retornar o registro ao corretor.
-  const [acessosGestao, setAcessosGestao] = useState({
-    conexoes: false,
-    armazenamento: false,
-    seguradoras: false,
-  })
+  const possuiEscopoGestao = (
+  recurso: string,
+  acao: string
+): boolean => {
+  const valor = escopo(recurso, acao)
+  return valor === "own" || valor === "tenant"
+}
 
-  useEffect(() => {
-    let vigente = true
+const podeVerConexoesWhatsApp =
+  podeVerCorretor ||
+  possuiEscopoGestao("gestao.conexoes_whatsapp", "create") ||
+  possuiEscopoGestao("gestao.conexoes_whatsapp", "disconnect") ||
+  possuiEscopoGestao("gestao.conexoes_whatsapp", "cancel")
 
-    setAcessosGestao({ conexoes: false, armazenamento: false, seguradoras: false })
+const podeVerArmazenamento =
+  podeVerCorretor ||
+  possuiEscopoGestao("gestao.armazenamento", "read")
 
-    if (!user?.id || !userProfile || !userProfile.ativo) return
-
-    if (podeVerCorretor) {
-      setAcessosGestao({ conexoes: true, armazenamento: true, seguradoras: true })
-      return
-    }
-
-    async function carregarAcessosGestao() {
-      const consultar = async (recurso: string, acao: string) => {
-        const { data, error } = await supabase.rpc("crm_escopo_permissao", {
-          p_recurso: recurso,
-          p_acao: acao,
-        })
-        if (error) throw error
-        return data === "own" || data === "tenant"
-      }
-
-      try {
-        const [criar, desconectar, cancelar, armazenamento, seguradoras] = await Promise.all([
-          consultar("gestao.conexoes_whatsapp", "create"),
-          consultar("gestao.conexoes_whatsapp", "disconnect"),
-          consultar("gestao.conexoes_whatsapp", "cancel"),
-          consultar("gestao.armazenamento", "read"),
-          consultar("gestao.seguradoras", "read"),
-        ])
-        if (!vigente) return
-        setAcessosGestao({
-          conexoes: criar || desconectar || cancelar,
-          armazenamento,
-          seguradoras,
-        })
-      } catch (error) {
-        console.error("Não foi possível validar os menus de Gestão:", error)
-        if (vigente) {
-          setAcessosGestao({ conexoes: false, armazenamento: false, seguradoras: false })
-        }
-      }
-    }
-
-    void carregarAcessosGestao()
-    return () => { vigente = false }
-  }, [user?.id, userProfile?.id, userProfile?.tipo_usuario, userProfile?.ativo, podeVerCorretor])
-
-  const podeVerConexoesWhatsApp = acessosGestao.conexoes
-  const podeVerArmazenamento = acessosGestao.armazenamento
-  const podeVerSeguradoras = acessosGestao.seguradoras
+const podeVerSeguradoras =
+  podeVerCorretor ||
+  possuiEscopoGestao("gestao.seguradoras", "read")
 
   const podeVerContasPagar = escopo("financeiro.contas_pagar", "read") === "tenant" || podeVerCorretor
   const podeVerContasReceber = escopo("financeiro.contas_receber", "read") === "tenant" || podeVerCorretor
@@ -284,6 +248,8 @@ export default function Sidebar({
     const handleNavigate = () => {
       if (isMobile) {
         setMobileOpen(false)
+      } else {
+        setCollapsed(true)
       }
     }
 
@@ -808,20 +774,29 @@ export default function Sidebar({
           SIDEBAR DESKTOP
       =================================================== */}
 
-      <aside
-        className={`
-          hidden h-screen shrink-0 flex-col
-          border-r border-slate-200 bg-white
-          transition-[width] duration-300 ease-out
-          md:flex
-          dark:border-zinc-800 dark:bg-zinc-950
-          ${
-            collapsed
-              ? "w-[76px]"
-              : "w-[268px]"
-          }
-        `}
-      >
+      <div className="relative hidden h-full w-[76px] shrink-0 md:block">
+        <aside
+          onMouseEnter={() => setCollapsed(false)}
+          onMouseLeave={() => setCollapsed(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setCollapsed(true)
+            }
+          }}
+          className={`
+            absolute bottom-0 left-0 top-0 z-50
+            flex flex-col
+            border-r border-slate-200 bg-white
+            transition-[width,box-shadow] duration-200 ease-out
+            motion-reduce:transition-none
+            dark:border-zinc-800 dark:bg-zinc-950
+            ${
+              collapsed
+                ? "w-[76px]"
+                : "w-[268px] shadow-2xl"
+            }
+          `}
+        >
         {/* BRAND */}
 
         <div
@@ -853,9 +828,7 @@ export default function Sidebar({
           )}
 
           <div className="flex shrink-0 items-center gap-1">
-            {!collapsed && !mobileViewport && podeVerTarefas && (
-              <NotificacoesTarefas alinhamento="esquerda" />
-            )}
+            
           <button
             type="button"
             onClick={() =>
@@ -877,7 +850,7 @@ export default function Sidebar({
           </div>
         </div>
 
-        {collapsed && !mobileViewport && podeVerTarefas && (
+        {!mobileViewport && podeVerTarefas && (
           <div className="flex shrink-0 justify-center border-b border-slate-100 py-2 dark:border-zinc-800">
             <NotificacoesTarefas alinhamento="esquerda" />
           </div>
@@ -891,6 +864,7 @@ export default function Sidebar({
 
         {renderUserProfile(false)}
       </aside>
+    </div>
     </>
   )
 }
