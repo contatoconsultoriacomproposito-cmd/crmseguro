@@ -1441,7 +1441,7 @@ export default function ContactPanel({
                 summary={
                   classificacao ===
                   'LEAD'
-                    ? 'Lead'
+                    ? 'Qualificado'
                     : 'Não qualificado'
                 }
                 open={
@@ -1494,7 +1494,7 @@ export default function ContactPanel({
                       )
                     }
                   >
-                    Lead
+                    Qualificado
                   </ChoiceButton>
                 </div>
               </AccordionSection>
@@ -1602,7 +1602,7 @@ export default function ContactPanel({
                 summary={
                   classificacao !==
                   'LEAD'
-                    ? 'Disponível para Leads'
+                    ? 'Disponível para Qualificados'
                     : fases.find(
                         item =>
                           item.value ===
@@ -1650,7 +1650,7 @@ export default function ContactPanel({
                     {classificacao !==
                       'LEAD' && (
                       <option value="">
-                        Classifique como Lead para utilizar o funil
+                        Qualifique o cliente para utilizar o funil
                       </option>
                     )}
 
