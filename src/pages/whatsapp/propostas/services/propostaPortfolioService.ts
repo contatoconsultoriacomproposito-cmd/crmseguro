@@ -1,3 +1,4 @@
+
 import { supabase } from '../../../../lib/supabaseClient';
 import type {
   PortfolioItem,
@@ -20,7 +21,11 @@ type PortfolioRow = {
   seguradora: SeguradoraPortfolio | SeguradoraPortfolio[] | null;
 };
 
-function normalizarRelacao<T>(valor: T | T[] | null): T | null {
+const PAGE_SIZE = 500;
+
+function normalizarRelacao<T>(
+  valor: T | T[] | null,
+): T | null {
   if (Array.isArray(valor)) return valor[0] ?? null;
   return valor ?? null;
 }
@@ -42,44 +47,78 @@ async function obterCorretoraAtual(): Promise<string> {
     .single();
 
   if (error) throw error;
-  if (!data) throw new Error('Perfil do usuário não encontrado.');
+  if (!data) {
+    throw new Error('Perfil do usuário não encontrado.');
+  }
 
   const perfil = data as UsuarioPerfilMinimo;
 
-  return perfil.tipo_usuario === 'CORRETORA'
-    ? perfil.id
-    : perfil.corretora_id;
+  const corretoraId =
+    perfil.tipo_usuario === 'CORRETORA'
+      ? perfil.id
+      : perfil.corretora_id;
+
+  if (!corretoraId) {
+    throw new Error('Corretora não identificada.');
+  }
+
+  return corretoraId;
 }
 
-export async function buscarPortfolioCorretora(): Promise<PortfolioItem[]> {
+async function consultarPortfolio(
+  produtoId?: string,
+): Promise<PortfolioItem[]> {
   const corretoraId = await obterCorretoraAtual();
 
-  const { data, error } = await supabase
-    .from('tab_corretora_portfolio')
-    .select(`
-      id,
-      corretora_id,
-      base_produto_id,
-      base_seguradora_id,
-      produto:base_produtos!tab_corretora_portfolio_base_produto_id_fkey(
-        id,
-        nome,
-        categoria,
-        descricao
-      ),
-      seguradora:base_seguradoras!tab_corretora_portfolio_base_seguradora_id_fkey(
-        id,
-        nome,
-        cnpj,
-        site,
-        logo_url
-      )
-    `)
-    .eq('corretora_id', corretoraId);
+  const registros: PortfolioRow[] = [];
 
-  if (error) throw error;
+  let inicio = 0;
 
-  return ((data ?? []) as unknown as PortfolioRow[])
+  while (true) {
+    let query = supabase
+      .from('crm_corretora_portfolio')
+      .select(`
+        id,
+        corretora_id,
+        base_produto_id,
+        base_seguradora_id,
+        produto:base_produtos!base_produto_id(
+          id,
+          nome,
+          categoria,
+          descricao
+        ),
+        seguradora:base_seguradoras!base_seguradora_id(
+          id,
+          nome,
+          cnpj,
+          site,
+          logo_url
+        )
+      `)
+      .eq('corretora_id', corretoraId)
+      .eq('ativo', true);
+
+    if (produtoId) {
+      query = query.eq('base_produto_id', produtoId);
+    }
+
+    const { data, error } = await query
+      .order('id', { ascending: true })
+      .range(inicio, inicio + PAGE_SIZE - 1);
+
+    if (error) throw error;
+
+    const pagina = (data ?? []) as unknown as PortfolioRow[];
+
+    registros.push(...pagina);
+
+    if (pagina.length < PAGE_SIZE) break;
+
+    inicio += PAGE_SIZE;
+  }
+
+  return registros
     .map((row): PortfolioItem | null => {
       const produto = normalizarRelacao(row.produto);
       const seguradora = normalizarRelacao(row.seguradora);
@@ -95,9 +134,15 @@ export async function buscarPortfolioCorretora(): Promise<PortfolioItem[]> {
         seguradora,
       };
     })
-    .filter((item): item is PortfolioItem => item !== null)
+    .filter(
+      (item): item is PortfolioItem => item !== null,
+    )
     .sort((a, b) => {
-      const produto = a.produto.nome.localeCompare(b.produto.nome, 'pt-BR');
+      const produto = a.produto.nome.localeCompare(
+        b.produto.nome,
+        'pt-BR',
+      );
+
       if (produto !== 0) return produto;
 
       return a.seguradora.nome.localeCompare(
@@ -107,8 +152,17 @@ export async function buscarPortfolioCorretora(): Promise<PortfolioItem[]> {
     });
 }
 
-export async function buscarProdutosPortfolio(): Promise<ProdutoPortfolio[]> {
-  const portfolio = await buscarPortfolioCorretora();
+export async function buscarPortfolioCorretora(): Promise<
+  PortfolioItem[]
+> {
+  return consultarPortfolio();
+}
+
+export async function buscarProdutosPortfolio(): Promise<
+  ProdutoPortfolio[]
+> {
+  const portfolio = await consultarPortfolio();
+
   const produtos = new Map<string, ProdutoPortfolio>();
 
   for (const item of portfolio) {
@@ -125,13 +179,12 @@ export async function buscarSeguradorasPorProduto(
 ): Promise<SeguradoraPortfolio[]> {
   if (!produtoId) return [];
 
-  const portfolio = await buscarPortfolioCorretora();
+  const portfolio = await consultarPortfolio(produtoId);
+
   const seguradoras = new Map<string, SeguradoraPortfolio>();
 
   for (const item of portfolio) {
-    if (item.produto_id === produtoId) {
-      seguradoras.set(item.seguradora.id, item.seguradora);
-    }
+    seguradoras.set(item.seguradora.id, item.seguradora);
   }
 
   return Array.from(seguradoras.values()).sort((a, b) =>
@@ -148,13 +201,16 @@ export async function combinacaoExisteNoPortfolio(
   const corretoraId = await obterCorretoraAtual();
 
   const { data, error } = await supabase
-    .from('tab_corretora_portfolio')
+    .from('crm_corretora_portfolio')
     .select('id')
     .eq('corretora_id', corretoraId)
     .eq('base_produto_id', produtoId)
     .eq('base_seguradora_id', seguradoraId)
+    .eq('ativo', true)
+    .limit(1)
     .maybeSingle();
 
   if (error) throw error;
+
   return !!data;
 }
