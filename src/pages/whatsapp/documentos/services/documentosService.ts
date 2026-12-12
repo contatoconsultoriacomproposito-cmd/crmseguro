@@ -1,6 +1,6 @@
 import { supabase } from '../../../../lib/supabaseClient'
 
-import { buscarClienteCrmPorContatoWhatsApp } from '../../services/crmWhatsAppClienteService'
+import { buscarClienteCrmPorContatoWhatsApp, listarClientesCrmPorContatoWhatsApp } from '../../services/crmWhatsAppClienteService'
 
 import {
   buscarCategoriaDocumento,
@@ -280,14 +280,22 @@ function validarRespostaFunction(
   }
 }
 
-function extrairMensagemErroFunction(
+async function extrairMensagemErroFunction(
   error: unknown,
   data: B2MediaBaseResponse | null | undefined,
   mensagemPadrao: string
-): Error {
+): Promise<Error> {
   if (data?.error) {
     return new Error(data.error)
   }
+
+  try {
+    const contexto = (error as { context?: Response } | null)?.context
+    const resposta = await contexto?.clone().json()
+    if (typeof resposta?.error === 'string' && resposta.error.trim()) {
+      return new Error(resposta.error)
+    }
+  } catch { /* mantém fallback */ }
 
   if (
     error &&
@@ -307,6 +315,18 @@ function extrairMensagemErroFunction(
   }
 
   return new Error(mensagemPadrao)
+}
+
+export async function listarClientesDocumentoPorContato(contatoId: string): Promise<DocumentoClienteVinculado[]> {
+  if (!contatoId?.trim()) return []
+  const lista = await listarClientesCrmPorContatoWhatsApp(contatoId)
+  return lista.map(v => v.tipo === 'PF' ? {
+    tipo: 'PF', pessoaId: v.pessoa.id, empresaId: null,
+    nome: v.pessoa.dados?.nome?.trim() || 'Cliente', documento: v.pessoa.cpf ?? null,
+  } : {
+    tipo: 'PJ', pessoaId: null, empresaId: v.empresa.id,
+    nome: v.empresa.dados?.nome_fantasia?.trim() || v.empresa.dados?.razao_social?.trim() || 'Empresa', documento: v.empresa.cnpj ?? null,
+  })
 }
 
 export async function buscarClienteDocumentoPorContato(
@@ -424,7 +444,7 @@ export async function listarDocumentos(
       )
     }
 
-    throw extrairMensagemErroFunction(
+    throw await extrairMensagemErroFunction(
       error,
       data,
       'Não foi possível carregar os documentos.'
@@ -523,6 +543,8 @@ const tipoArquivo =
     >('b2-media', {
       body: {
     action: 'document-create-upload',
+    clienteTipo: payload.cliente.tipo,
+    clienteId: payload.cliente.tipo === 'PF' ? payload.cliente.pessoaId : payload.cliente.empresaId,
 
     conversationId,
 
@@ -553,6 +575,7 @@ const tipoArquivo =
     error
   )
 
+  const mensagemErro = await extrairMensagemErroFunction(error, data, 'Não foi possível preparar o envio do documento.')
   const storageError =
     await extrairStorageQuotaError(
       error
@@ -562,11 +585,7 @@ const tipoArquivo =
     throw storageError
   }
 
-  throw extrairMensagemErroFunction(
-    error,
-    data,
-    'Não foi possível preparar o envio do documento.'
-  )
+  throw mensagemErro
 }
 
   validarRespostaFunction(
@@ -691,6 +710,8 @@ export async function finalizarUploadDocumento(
     >('b2-media', {
       body: {
     action: 'document-finalize',
+    clienteTipo: payload.cliente.tipo,
+    clienteId: payload.cliente.tipo === 'PF' ? payload.cliente.pessoaId : payload.cliente.empresaId,
 
     conversationId,
 
@@ -723,6 +744,7 @@ export async function finalizarUploadDocumento(
     error
   )
 
+  const mensagemErro = await extrairMensagemErroFunction(error, data, 'O arquivo foi enviado, mas não foi possível registrá-lo no CRM.')
   const storageError =
     await extrairStorageQuotaError(
       error
@@ -732,11 +754,7 @@ export async function finalizarUploadDocumento(
     throw storageError
   }
 
-  throw extrairMensagemErroFunction(
-    error,
-    data,
-    'O arquivo foi enviado, mas não foi possível registrá-lo no CRM.'
-  )
+  throw mensagemErro
 }
 
   validarRespostaFunction(
@@ -823,7 +841,7 @@ export async function criarUrlLeituraDocumento(
       error
     )
 
-    throw extrairMensagemErroFunction(
+    throw await extrairMensagemErroFunction(
       error,
       data,
       'Não foi possível acessar o documento.'
@@ -898,7 +916,7 @@ export async function baixarDocumento(
       error
     )
 
-    throw extrairMensagemErroFunction(
+    throw await extrairMensagemErroFunction(
       error,
       data,
       'Não foi possível baixar o documento.'
@@ -955,7 +973,7 @@ export async function excluirDocumento(
       error
     )
 
-    throw extrairMensagemErroFunction(
+    throw await extrairMensagemErroFunction(
       error,
       data,
       'Não foi possível excluir o documento.'

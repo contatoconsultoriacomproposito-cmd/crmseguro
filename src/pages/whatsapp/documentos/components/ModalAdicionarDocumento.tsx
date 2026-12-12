@@ -21,7 +21,7 @@ import {
 import { toast } from 'sonner'
 
 import {
-  buscarClienteDocumentoPorContato,
+  listarClientesDocumentoPorContato,
   enviarDocumento,
 } from '../services/documentosService'
 
@@ -198,6 +198,7 @@ export function ModalAdicionarDocumento({
   onSuccess,
   onStorageLimit,
 }: ModalAdicionarDocumentoProps) {
+  const [clientes, setClientes] = useState<DocumentoClienteVinculado[]>([])
   const inputArquivoRef =
     useRef<HTMLInputElement | null>(
       null
@@ -249,6 +250,9 @@ export function ModalAdicionarDocumento({
 
   useEffect(() => {
     let ativo = true
+    setClientes([])
+    setCliente(null)
+    setCategoria('')
 
     async function carregarCliente() {
       try {
@@ -256,7 +260,7 @@ export function ModalAdicionarDocumento({
         setErroCliente(null)
 
         const resultado =
-          await buscarClienteDocumentoPorContato(
+          await listarClientesDocumentoPorContato(
             contatoId
           )
 
@@ -264,7 +268,7 @@ export function ModalAdicionarDocumento({
           return
         }
 
-        if (!resultado) {
+        if (!resultado.length) {
           setCliente(null)
 
           setErroCliente(
@@ -274,7 +278,8 @@ export function ModalAdicionarDocumento({
           return
         }
 
-        setCliente(resultado)
+        setClientes(resultado)
+        setCliente(resultado.length === 1 ? resultado[0] : null)
       } catch (error) {
         console.error(
           'Erro ao identificar cliente do documento:',
@@ -604,6 +609,25 @@ export function ModalAdicionarDocumento({
             >
               Cliente vinculado
             </label>
+
+            {!carregandoCliente && clientes.length > 1 && (
+              <select
+                aria-label="Selecione o cliente titular"
+                disabled={enviando}
+                value={cliente ? `${cliente.tipo}:${cliente.pessoaId ?? cliente.empresaId}` : ''}
+                onChange={event => {
+                  setCliente(clientes.find(c => `${c.tipo}:${c.pessoaId ?? c.empresaId}` === event.target.value) ?? null)
+                  setCategoria('')
+                }}
+                className="mb-3 h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <option value="">Selecione o cliente titular</option>
+                {clientes.map(c => {
+                  const chave = `${c.tipo}:${c.pessoaId ?? c.empresaId}`
+                  return <option key={chave} value={chave}>{c.nome} ({c.tipo}){c.documento ? ` — ${formatarDocumento(c.documento, c.tipo)}` : ''}</option>
+                })}
+              </select>
+            )}
 
             {carregandoCliente ? (
               <div

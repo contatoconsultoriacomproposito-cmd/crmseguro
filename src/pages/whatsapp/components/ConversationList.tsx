@@ -6,6 +6,8 @@ import ConversationItem from './ConversationItem'
 import { useNavigate } from 'react-router-dom'
 import {
   Archive,
+  ArrowLeft,
+  MessagesSquare,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -101,6 +103,7 @@ export default function ConversationList({
   const [search, setSearch] = useState('')
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [commitmentFiltersOpen, setCommitmentFiltersOpen] = useState(false)
   const [registrationFilter, setRegistrationFilter] = useState<RegistrationFilter>('all')
   const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>('all')
   const [kanbanStageFilter, setKanbanStageFilter] = useState<KanbanStageFilter>('all')
@@ -644,6 +647,9 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
     Number(responsibleFilter !== 'all')
 
   const hasAdvancedFilters = activeAdvancedFilters > 0
+  const activeCommitmentFilters = Number(Boolean(commitmentDateStart || commitmentDateEnd))
+  const currentFilterCount = viewMode === 'conversations' ? activeAdvancedFilters : activeCommitmentFilters
+  const currentFiltersOpen = viewMode === 'conversations' ? filtersOpen : commitmentFiltersOpen
 
   const clearAdvancedFilters = () => {
     setRegistrationFilter('all')
@@ -656,9 +662,6 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
   const changeViewMode = (mode: ViewMode) => {
     setViewMode(mode)
     setSearch('')
-    setFiltersOpen(false)
-
-    if (mode === 'conversations') setCommitmentFilter('all')
   }
 
   const handleOpenConversation = (conversationId: string) => {
@@ -700,6 +703,7 @@ return (
               <button
                 type="button"
                 title={viewMode === 'conversations' ? 'Visualizar compromissos' : 'Voltar para conversas'}
+                aria-label={viewMode === 'conversations' ? 'Visualizar compromissos' : 'Voltar para conversas'}
                 onClick={() => changeViewMode(viewMode === 'conversations' ? 'commitments' : 'conversations')}
                 className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition ${
                   viewMode === 'commitments'
@@ -707,7 +711,7 @@ return (
                     : 'border-slate-200 bg-white text-slate-500 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600'
                 }`}
               >
-                <CalendarDays size={16} />
+                {viewMode === 'conversations' ? <CalendarDays size={16} /> : <MessagesSquare size={16} />}
 
                 {viewMode === 'conversations' && agenda.atrasados.length > 0 && (
                   <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-white bg-red-500 px-1 text-[9px] font-bold text-white">
@@ -716,28 +720,41 @@ return (
                 )}
               </button>
 
-              {viewMode === 'conversations' && (
                 <button
                   type="button"
-                  title="Filtros"
-                  onClick={() => setFiltersOpen(current => !current)}
+                  title={viewMode === 'conversations' ? 'Filtros de conversas' : 'Filtrar compromissos por período'}
+                  aria-label={viewMode === 'conversations' ? 'Filtros de conversas' : 'Filtrar compromissos por período'}
+                  aria-expanded={currentFiltersOpen}
+                  onClick={() => viewMode === 'conversations'
+                    ? setFiltersOpen(current => !current)
+                    : setCommitmentFiltersOpen(current => !current)}
                   className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition ${
-                    filtersOpen || hasAdvancedFilters
+                    currentFiltersOpen || currentFilterCount > 0
                       ? 'border-blue-200 bg-blue-50 text-blue-600'
                       : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700'
                   }`}
                 >
                   <SlidersHorizontal size={16} />
 
-                  {activeAdvancedFilters > 0 && (
+                  {currentFilterCount > 0 && (
                     <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-white bg-blue-600 px-1 text-[9px] font-bold text-white">
-                      {activeAdvancedFilters}
+                      {currentFilterCount}
                     </span>
                   )}
                 </button>
-              )}
             </div>
           </div>
+
+          {viewMode === 'commitments' && (
+            <button
+              type="button"
+              onClick={() => changeViewMode('conversations')}
+              className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-600 transition hover:text-blue-700"
+            >
+              <ArrowLeft size={13} />
+              Voltar para conversas
+            </button>
+          )}
 
             <div className="relative mt-3">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -840,6 +857,7 @@ return (
               onChange={setCommitmentFilter}
             />
 
+            {commitmentFiltersOpen && (
             <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-2.5">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
@@ -890,6 +908,14 @@ return (
                 </div>
               </div>
             </div>
+            )}
+            {!commitmentFiltersOpen && activeCommitmentFilters > 0 && (
+              <div className="flex items-center gap-1.5 border-t border-slate-100 px-3 py-2">
+                <Filter size={11} className="shrink-0 text-blue-500" />
+                <button type="button" onClick={() => setCommitmentFiltersOpen(true)} className="min-w-0 flex-1 truncate text-left text-[10px] font-medium text-blue-600">Período filtrado</button>
+                <button type="button" onClick={() => { setCommitmentDateStart(''); setCommitmentDateEnd('') }} className="text-[10px] font-medium text-slate-400 hover:text-slate-700">Limpar</button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -999,7 +1025,7 @@ return (
         <div className="shrink-0 border-t border-slate-100 bg-white p-2.5">
           <button
             type="button"
-            onClick={() => navigate('/agenda')}
+            onClick={() => navigate('/whatsapp/agenda')}
             className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
           >
             Abrir agenda completa
