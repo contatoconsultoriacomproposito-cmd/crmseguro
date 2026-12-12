@@ -159,6 +159,10 @@ export function DocumentosMenu({
     setArquivoEmAcao,
     ] = useState<string | null>(null)
 
+  const [envioDocumento, setEnvioDocumento] = useState<{
+    id: string; etapa: string; percentual: number | null
+  } | null>(null)
+
     const [
     arquivoEmExclusao,
     setArquivoEmExclusao,
@@ -450,18 +454,32 @@ export function DocumentosMenu({
 
     try {
       setArquivoEmAcao(documento.id)
+      setEnvioDocumento({ id: documento.id, etapa: 'Preparando documento…', percentual: null })
       const url = await criarUrlLeituraDocumento({
         conversationId,
         arquivoId: documento.id,
       })
 
       // A URL assinada é obtida exclusivamente pelo serviço autorizado.
-      const resposta = await fetch(url)
-      if (!resposta.ok) {
-        throw new Error(`Não foi possível recuperar o arquivo (HTTP ${resposta.status}).`)
-      }
-
-      const conteudo = await resposta.blob()
+      setEnvioDocumento({ id: documento.id, etapa: 'Recuperando arquivo…', percentual: null })
+      const conteudo = await new Promise<Blob>((resolve, reject) => {
+        const xhr = new XMLHttpRequest()
+        xhr.open('GET', url)
+        xhr.responseType = 'blob'
+        xhr.onprogress = event => {
+          const total = event.lengthComputable ? event.total : null
+          setEnvioDocumento({ id: documento.id, etapa: 'Recuperando arquivo…',
+            percentual: total && total > 0 ? Math.min(100, Math.floor(event.loaded * 100 / total)) : null })
+        }
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300 && xhr.response instanceof Blob) resolve(xhr.response)
+          else reject(new Error(`Não foi possível recuperar o arquivo (HTTP ${xhr.status}).`))
+        }
+        xhr.onerror = () => reject(new Error('Falha ao recuperar o arquivo armazenado.'))
+        xhr.onabort = () => reject(new Error('Recuperação do arquivo interrompida.'))
+        xhr.ontimeout = () => reject(new Error('Tempo limite ao recuperar o arquivo.'))
+        xhr.send()
+      })
       if (!conteudo.size) {
         throw new Error('O arquivo armazenado está vazio.')
       }
@@ -473,8 +491,9 @@ export function DocumentosMenu({
 
       // Reutiliza o envio oficial: instância da conversa, permissões,
       // status otimista e sincronização da timeline permanecem nele.
+      setEnvioDocumento({ id: documento.id, etapa: 'Enviando para a conversa…', percentual: null })
       await onEnviarDocumento(arquivo)
-      toast.success('Documento enviado para a conversa.')
+      toast.success('Solicitação de envio registrada. Acompanhe na conversa.')
       onClose()
     } catch (error) {
       console.error('Erro ao enviar documento da Central:', error)
@@ -482,6 +501,7 @@ export function DocumentosMenu({
         error instanceof Error ? error.message : 'Não foi possível enviar o documento.'
       )
     } finally {
+      setEnvioDocumento(null)
       setArquivoEmAcao(null)
     }
   }
@@ -929,6 +949,20 @@ const handleExcluir = async (
                             documento.nomeOriginal
                           }
                         </p>
+                        {envioDocumento?.id === documento.id && (
+                          <div className="my-1 space-y-1" role="status">
+                            <div className="flex justify-between gap-1 text-[10px] text-blue-600 dark:text-blue-400">
+                              <span>{envioDocumento.etapa}</span>
+                              {envioDocumento.percentual !== null && <span>{envioDocumento.percentual}%</span>}
+                            </div>
+                            <div role="progressbar" aria-label={envioDocumento.etapa}
+                              aria-valuenow={envioDocumento.percentual ?? undefined} aria-valuemin={0} aria-valuemax={100}
+                              className="h-1.5 overflow-hidden rounded-full bg-blue-100 dark:bg-blue-950">
+                              <div className={`h-full rounded-full bg-blue-500 ${envioDocumento.percentual === null ? 'w-1/3 animate-pulse motion-reduce:animate-none' : 'transition-[width]'}`}
+                                style={envioDocumento.percentual === null ? undefined : { width: `${envioDocumento.percentual}%` }} />
+                            </div>
+                          </div>
+                        )}
 
                         <div
                           className={[

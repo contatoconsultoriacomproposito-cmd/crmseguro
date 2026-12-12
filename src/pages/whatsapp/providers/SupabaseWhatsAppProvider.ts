@@ -1,4 +1,5 @@
 import { supabase } from '../../../lib/supabaseClient'
+import type { WithSendProgress } from '../services/sendProgress'
 
 import type {
   SendContactMessageData,
@@ -1920,7 +1921,7 @@ async sendContactMessage(
 }
 
   async sendMessage(
-  data: SendMessageData
+  data: SendMessageData & WithSendProgress
 ): Promise<WhatsAppMessage> {
   
   const messageType = data.type || 'text'
@@ -2198,44 +2199,34 @@ async sendContactMessage(
      */
     
 
-    const uploadResponse =
-      await fetch(
-        b2Response.uploadUrl,
-        {
-          method: 'PUT',
+    const file = data.file
+    const uploadUrl = b2Response.uploadUrl
+    const report = data.onSendProgress
+    report?.({ stage: 'uploading', loaded: 0, total: file.size })
 
-          headers: {
-            'Content-Type':
-              mimeType,
-          },
-
-          body:
-            data.file,
-        }
-      )
-
-   
-
-    if (
-      !uploadResponse.ok
-    ) {
-      const uploadErrorText =
-        await uploadResponse
-          .text()
-          .catch(
-            () => ''
-          )
-
-      console.error(
-        '❌ SupabaseWhatsAppProvider.sendMessage → upload Backblaze:',
-        uploadResponse.status,
-        uploadErrorText
-      )
-
-      throw new Error(
-        `Erro ao salvar mídia no Backblaze (${uploadResponse.status}).`
-      )
-    }
+    // XHR oferece progresso real de bytes enviados pelo navegador.
+    // Nenhum retry automático: mantém a semântica do PUT original.
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('PUT', uploadUrl)
+      xhr.setRequestHeader('Content-Type', mimeType)
+      xhr.upload.onprogress = event => {
+        report?.({
+          stage: 'uploading',
+          loaded: event.loaded,
+          total: event.lengthComputable ? event.total : file.size || null,
+        })
+      }
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) resolve()
+        else reject(new Error(`Erro ao salvar mídia no Backblaze (${xhr.status}).`))
+      }
+      xhr.onerror = () => reject(new Error('Falha de conexão durante o upload da mídia.'))
+      xhr.onabort = () => reject(new Error('Upload da mídia interrompido.'))
+      xhr.ontimeout = () => reject(new Error('Tempo limite do upload excedido.'))
+      xhr.send(file)
+    })
+    report?.({ stage: 'submitting' })
 
     setCachedB2ReadUrl(
       storagePath,

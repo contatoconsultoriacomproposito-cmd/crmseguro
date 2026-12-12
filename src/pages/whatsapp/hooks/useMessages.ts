@@ -12,6 +12,7 @@ import type {
 } from '../types/whatsapp'
 
 import { useWhatsApp } from './useWhatsApp'
+import type { SendProgress, WithSendProgress, WithMessageProgress } from '../services/sendProgress'
 
 const OPTIMISTIC_ID_PREFIX = 'optimistic-'
 
@@ -339,12 +340,25 @@ export function useMessages(
       )
 
       try {
-        const message =
-          await whatsapp.sendMessage({
-            ...data,
-            conversationId:
-              sendConversationId,
-          })
+        const atualizarProgresso = (progress: SendProgress) => {
+          if (activeConversationIdRef.current !== sendConversationId) return
+          const atual = optimisticMessagesRef.current.get(optimisticMessage.id)
+          if (!atual || atual.status !== 'pending') return
+          const atualizado: WhatsAppMessage & WithMessageProgress = {
+            ...atual,
+            sendProgress: progress,
+          }
+          optimisticMessagesRef.current.set(optimisticMessage.id, atualizado)
+          setMessages(current => current.map(item =>
+            item.id === optimisticMessage.id ? atualizado : item
+          ))
+        }
+        const dadosEnvio: SendMessageData & WithSendProgress = {
+          ...data,
+          conversationId: sendConversationId,
+          onSendProgress: data.file ? atualizarProgresso : undefined,
+        }
+        const message = await whatsapp.sendMessage(dadosEnvio)
 
         if (!message) {
           throw new Error(

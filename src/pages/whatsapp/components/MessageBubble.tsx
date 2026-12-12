@@ -10,6 +10,7 @@ import type {
   WhatsAppSharedContact,
 } from '../types/whatsapp'
 import MediaMessage from './MediaMessage'
+import type { WithMessageProgress } from '../services/sendProgress'
 import {
   Check,
   CheckCheck,
@@ -100,10 +101,29 @@ export default function MessageBubble({
   const isOptimistic =
     message.id.startsWith('optimistic-')
 
-  const showMediaSendingOverlay =
-    isPending &&
-    isOptimistic &&
-    !!message.media
+  const mediaPendente = sent && isPending &&
+    ['image', 'video', 'audio', 'document'].includes(message.type)
+  const progresso = (message as WhatsAppMessage & WithMessageProgress).sendProgress
+  const [tempoEspera, setTempoEspera] = useState(0)
+  useEffect(() => {
+    if (!mediaPendente) return
+    const atualizar = () => setTempoEspera(Math.max(0, Math.floor(
+      (Date.now() - new Date(message.timestamp).getTime()) / 1000
+    )))
+    atualizar()
+    const timer = setInterval(atualizar, 1000)
+    return () => clearInterval(timer)
+  }, [mediaPendente, message.id, message.timestamp])
+  const percentual = progresso?.stage === 'uploading' && progresso.total && progresso.total > 0
+    ? Math.min(100, Math.max(0, Math.floor(100 * progresso.loaded / progresso.total)))
+    : null
+  const rotuloProgresso = !isOptimistic
+    ? 'Aguardando confirmação do WhatsApp…'
+    : progresso?.stage === 'uploading'
+      ? 'Transferindo arquivo…'
+      : progresso?.stage === 'submitting'
+        ? 'Solicitando envio ao WhatsApp…'
+        : 'Preparando arquivo…' 
 
   const canUseActions =
     actionsEnabled &&
@@ -471,20 +491,7 @@ export default function MessageBubble({
                     />
                   )}
 
-                  {showMediaSendingOverlay && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/25 backdrop-blur-[1px]">
-                      <div className="flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-gray-700 shadow">
-                        <Loader2
-                          size={14}
-                          className="animate-spin"
-                        />
 
-                        <span>
-                          Enviando mídia...
-                        </span>
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {message.text && (
@@ -508,6 +515,27 @@ export default function MessageBubble({
               </p>
             )}
 
+            {mediaPendente && (
+              <div className="mt-2 min-w-[180px] space-y-1" role="status">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-green-800">
+                  <span>{rotuloProgresso}</span>
+                  {percentual !== null && isOptimistic && <span>{percentual}%</span>}
+                </div>
+                <div role="progressbar" aria-label={rotuloProgresso}
+                  aria-valuenow={isOptimistic ? percentual ?? undefined : undefined}
+                  aria-valuemin={0} aria-valuemax={100}
+                  className="h-1.5 overflow-hidden rounded-full bg-green-200">
+                  {isOptimistic && percentual !== null ? (
+                    <div className="h-full rounded-full bg-green-600 transition-[width] duration-150" style={{ width: `${percentual}%` }} />
+                  ) : (
+                    <div className="h-full w-1/3 rounded-full bg-green-600 animate-pulse motion-reduce:animate-none" />
+                  )}
+                </div>
+                {tempoEspera >= 30 && (
+                  <p className="text-[10px] text-gray-600">{tempoEspera}s decorridos · A confirmação pode demorar. Evite reenviar.</p>
+                )}
+              </div>
+            )}
             {isFailed && (
               <div className="mt-2 flex items-center gap-1.5 text-xs font-medium text-red-600">
                 <TriangleAlert
@@ -529,23 +557,10 @@ export default function MessageBubble({
                     : 'text-gray-400'
               }`}
             >
-              {sent &&
-                isPending &&
-                message.type !== 'text' &&
-                isOptimistic && (
-                  <span className="flex items-center gap-1">
-                    <Loader2
-                      size={10}
-                      className="animate-spin"
-                    />
-
-                    Enviando...
-                  </span>
-                )}
 
             <span>{time}</span>
 
-                         {sent && <MessageStatus status={message.status} />}
+                         {sent && !mediaPendente && <MessageStatus status={message.status} />}
 
 
 
