@@ -2,6 +2,7 @@
 export type SendProgress =
   | { stage: 'preparing' }
   | { stage: 'uploading'; loaded: number; total: number | null }
+  | { stage: 'copying' }
   | { stage: 'submitting' }
 
 export type WithSendProgress = {
@@ -11,3 +12,7 @@ export type WithSendProgress = {
 export type WithMessageProgress = {
   sendProgress?: SendProgress
 }
+
+// Referência de interface; o servidor valida o ID e obtém os metadados reais.
+export type StoredDocument = { id: string; name: string; mimeType: string; size: number }
+export type WithStoredDocument = { storedDocument?: StoredDocument }

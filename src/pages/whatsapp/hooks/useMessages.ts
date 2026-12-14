@@ -12,7 +12,7 @@ import type {
 } from '../types/whatsapp'
 
 import { useWhatsApp } from './useWhatsApp'
-import type { SendProgress, WithSendProgress, WithMessageProgress } from '../services/sendProgress'
+import type { SendProgress, WithSendProgress, WithMessageProgress, WithStoredDocument } from '../services/sendProgress'
 
 const OPTIMISTIC_ID_PREFIX = 'optimistic-'
 
@@ -240,7 +240,7 @@ export function useMessages(
     useCallback(
       (
         data: Omit<
-          SendMessageData,
+          SendMessageData & WithStoredDocument,
           'conversationId'
         >,
         currentConversationId: string
@@ -285,6 +285,9 @@ export function useMessages(
           }
         }
 
+        if (data.storedDocument && !media) {
+          media = { url: '', type: messageType, name: data.storedDocument.name, size: data.storedDocument.size }
+        }
         return {
           id: messageId,
           conversationId:
@@ -306,7 +309,7 @@ export function useMessages(
   const send = useCallback(
     async (
       data: Omit<
-        SendMessageData,
+        SendMessageData & WithStoredDocument,
         'conversationId'
       >
     ): Promise<
@@ -353,10 +356,10 @@ export function useMessages(
             item.id === optimisticMessage.id ? atualizado : item
           ))
         }
-        const dadosEnvio: SendMessageData & WithSendProgress = {
+        const dadosEnvio: SendMessageData & WithSendProgress & WithStoredDocument = {
           ...data,
           conversationId: sendConversationId,
-          onSendProgress: data.file ? atualizarProgresso : undefined,
+          onSendProgress: (data.file || data.storedDocument) ? atualizarProgresso : undefined,
         }
         const message = await whatsapp.sendMessage(dadosEnvio)
 

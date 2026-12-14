@@ -21,7 +21,6 @@ import {
 import { toast } from 'sonner'
 
 import {
-  criarUrlLeituraDocumento,
   excluirDocumento,
   listarDocumentos,
   visualizarDocumento,
@@ -36,7 +35,7 @@ interface DocumentosMenuProps {
   conversationId: string
   onClose: () => void
   onAdicionarDocumento: () => void
-  onEnviarDocumento: (arquivo: File) => Promise<void>
+  onEnviarDocumento: (documento: DocumentoArquivo) => Promise<void>
   podeEnviarDocumento?: boolean
   refreshKey?: number
 }
@@ -455,44 +454,8 @@ export function DocumentosMenu({
     try {
       setArquivoEmAcao(documento.id)
       setEnvioDocumento({ id: documento.id, etapa: 'Preparando documento…', percentual: null })
-      const url = await criarUrlLeituraDocumento({
-        conversationId,
-        arquivoId: documento.id,
-      })
-
-      // A URL assinada é obtida exclusivamente pelo serviço autorizado.
-      setEnvioDocumento({ id: documento.id, etapa: 'Recuperando arquivo…', percentual: null })
-      const conteudo = await new Promise<Blob>((resolve, reject) => {
-        const xhr = new XMLHttpRequest()
-        xhr.open('GET', url)
-        xhr.responseType = 'blob'
-        xhr.onprogress = event => {
-          const total = event.lengthComputable ? event.total : null
-          setEnvioDocumento({ id: documento.id, etapa: 'Recuperando arquivo…',
-            percentual: total && total > 0 ? Math.min(100, Math.floor(event.loaded * 100 / total)) : null })
-        }
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300 && xhr.response instanceof Blob) resolve(xhr.response)
-          else reject(new Error(`Não foi possível recuperar o arquivo (HTTP ${xhr.status}).`))
-        }
-        xhr.onerror = () => reject(new Error('Falha ao recuperar o arquivo armazenado.'))
-        xhr.onabort = () => reject(new Error('Recuperação do arquivo interrompida.'))
-        xhr.ontimeout = () => reject(new Error('Tempo limite ao recuperar o arquivo.'))
-        xhr.send()
-      })
-      if (!conteudo.size) {
-        throw new Error('O arquivo armazenado está vazio.')
-      }
-      const tipo = documento.mimeType || conteudo.type || 'application/octet-stream'
-      const arquivo = new File([conteudo], documento.nomeOriginal, {
-        type: tipo,
-        lastModified: Date.now(),
-      })
-
-      // Reutiliza o envio oficial: instância da conversa, permissões,
-      // status otimista e sincronização da timeline permanecem nele.
-      setEnvioDocumento({ id: documento.id, etapa: 'Enviando para a conversa…', percentual: null })
-      await onEnviarDocumento(arquivo)
+      setEnvioDocumento({ id: documento.id, etapa: 'Preparando envio direto no armazenamento…', percentual: null })
+      await onEnviarDocumento(documento)
       toast.success('Solicitação de envio registrada. Acompanhe na conversa.')
       onClose()
     } catch (error) {

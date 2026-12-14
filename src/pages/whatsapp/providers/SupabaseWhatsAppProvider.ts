@@ -1,5 +1,5 @@
 import { supabase } from '../../../lib/supabaseClient'
-import type { WithSendProgress } from '../services/sendProgress'
+import type { WithSendProgress, WithStoredDocument } from '../services/sendProgress'
 
 import type {
   SendContactMessageData,
@@ -1921,7 +1921,7 @@ async sendContactMessage(
 }
 
   async sendMessage(
-  data: SendMessageData & WithSendProgress
+  data: SendMessageData & WithSendProgress & WithStoredDocument
 ): Promise<WhatsAppMessage> {
   
   const messageType = data.type || 'text'
@@ -2092,6 +2092,9 @@ async sendContactMessage(
 
   let mediaReadUrl = ''
   let storagePath = ''
+  let mediaName = data.file?.name || ''
+  let mediaMime = data.file?.type || 'application/octet-stream'
+  let mediaSize = data.file?.size || 0
 
   /*
    * ======================================================
@@ -2102,15 +2105,41 @@ async sendContactMessage(
     messageType !==
     'text'
   ) {
-    if (!data.file) {
-      throw new Error(
-        'Arquivo de mídia não fornecido para envio.'
-      )
-    }
-
-    const mimeType =
-      data.file.type ||
-      'application/octet-stream'
+    if (data.storedDocument && data.file) throw new Error('Escolha apenas uma origem de mídia.')
+    if (data.storedDocument) {
+      if (transportProvider !== 'dapi' || !['image', 'document'].includes(messageType)) {
+        throw new Error('Envio direto disponível apenas para documentos e imagens na DAPI.')
+      }
+      data.onSendProgress?.({ stage: 'copying' })
+      const { data: copied, error: copyError } = await supabase.functions.invoke('b2-media', {
+        body: { action: 'document-copy-to-whatsapp', conversationId: conversa.id,
+          arquivoId: data.storedDocument.id, messageType },
+      })
+      if (copyError) {
+        let detalhe: string | undefined
+        const contexto = (copyError as { context?: unknown }).context
+        if (contexto instanceof Response) {
+          try {
+            const corpo = await contexto.clone().json()
+            if (typeof corpo?.error === 'string') detalhe = corpo.error
+          } catch { /* Resposta sem JSON. */ }
+        }
+        const quota = await extrairStorageQuotaError(copyError)
+        if (quota) throw quota
+        throw new Error(detalhe || 'Não foi possível preparar a cópia do documento no armazenamento.')
+      }
+      if (!copied?.success || !copied.storagePath || !copied.readUrl || !copied.fileName || !copied.mimeType || !Number.isSafeInteger(copied.fileSize) || copied.fileSize <= 0) {
+        throw new Error(copied?.error || 'Resposta de cópia inválida.')
+      }
+      storagePath = copied.storagePath
+      mediaReadUrl = copied.readUrl
+      mediaName = copied.fileName
+      mediaMime = copied.mimeType
+      mediaSize = copied.fileSize
+      data.onSendProgress?.({ stage: 'submitting' })
+    } else {
+    if (!data.file) throw new Error('Arquivo de mídia não fornecido para envio.')
+    const mimeType = data.file.type || 'application/octet-stream'
 
     /*
      * 1. Prepara upload no B2.
@@ -2227,6 +2256,7 @@ async sendContactMessage(
       xhr.send(file)
     })
     report?.({ stage: 'submitting' })
+    }
 
     setCachedB2ReadUrl(
       storagePath,
@@ -2262,12 +2292,9 @@ async sendContactMessage(
             caption:
               messageText,
 
-            fileName:
-              data.file.name,
+            fileName: mediaName,
 
-            mimeType:
-              data.file.type ||
-              mimeType,
+            mimeType: mediaMime,
 
             replyToProviderMessageId:
               data.replyToProviderMessageId,
@@ -2600,16 +2627,13 @@ async sendContactMessage(
           messageType,
 
         name:
-          data.file?.name ||
-          null,
+          mediaName || null,
 
         mime_type:
-          data.file?.type ||
-          null,
+          mediaMime || null,
 
         size:
-          data.file?.size ||
-          null,
+          mediaSize || null,
 
         storage_path:
           storagePath,

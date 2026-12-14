@@ -17,6 +17,7 @@ import {
   ContactRound,
   Ellipsis,
   Forward,
+  FileText,
   ListTodo,
   Loader2,
   MapPin,
@@ -121,6 +122,8 @@ export default function MessageBubble({
     ? 'Aguardando confirmação do WhatsApp…'
     : progresso?.stage === 'uploading'
       ? 'Transferindo arquivo…'
+      : progresso?.stage === 'copying'
+      ? 'Preparando documento no armazenamento…'
       : progresso?.stage === 'submitting'
         ? 'Solicitando envio ao WhatsApp…'
         : 'Preparando arquivo…' 
@@ -469,7 +472,12 @@ export default function MessageBubble({
               ) : message.media ? (
               <>
                 <div className="relative overflow-hidden rounded-lg">
-                  {message.media.type === 'image' &&
+                  {isOptimistic && !message.media.url ? (
+                    <div className="flex items-center gap-2 rounded-lg bg-black/5 p-3">
+                      <FileText size={24} className="shrink-0 text-gray-500" />
+                      <span className="min-w-0 break-all text-sm">{message.media.name || 'Documento'}</span>
+                    </div>
+                  ) : message.media.type === 'image' &&
                   message.media.url ? (
                     <button
                       type="button"

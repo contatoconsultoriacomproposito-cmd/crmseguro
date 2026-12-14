@@ -2078,14 +2078,17 @@ const timelineItems =
                 setModalDocumentoAberto(true);
             }}
                 podeEnviarDocumento={podeInteragir && conversation.instanceActive !== false}
-                onEnviarDocumento={async (arquivo: File) => {
+                onEnviarDocumento={async (documento) => {
                     if (!podeInteragir || conversation.instanceActive === false) {
                         throw new Error('Você não tem permissão para enviar nesta conversa.');
                     }
-                    // Envio normal com arquivo original recuperado do B2.
-                    const tipo = arquivo.type.startsWith('image/') ? 'image' : 'document';
+                    const mimeType = documento.mimeType || 'application/octet-stream';
+                    const tipo = mimeType.startsWith('image/') ? 'image' : 'document';
                     try {
-                        const resultado = await send({ type: tipo, file: arquivo });
+                        const resultado = await send({ type: tipo, storedDocument: {
+                            id: documento.id, name: documento.nomeOriginal,
+                            mimeType, size: documento.tamanhoBytes,
+                        } });
                         if (!resultado) throw new Error('A conversa não está disponível para envio.');
                     } catch (error) {
                         if (isStorageLimitError(error)) {
