@@ -3,7 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { Toaster } from "sonner"
 
 import { useAuth } from "./auth/AuthContext"
-import { NotificationProvider } from "./contexts/NotificationContext"
+//import { NotificationProvider } from "./contexts/NotificationContext"
 import DashboardLayout from "./layouts/DashboardLayout"
 
 // ======================================================
@@ -190,7 +190,7 @@ export default function App() {
     userProfile?.ativo !== false
 
   return (
-    <NotificationProvider>
+  <>
       <Toaster
         position="top-right"
         richColors
@@ -593,7 +593,7 @@ export default function App() {
             />
           }
         />
-      </Routes>
-    </NotificationProvider>
+            </Routes>
+    </>
   )
 }
