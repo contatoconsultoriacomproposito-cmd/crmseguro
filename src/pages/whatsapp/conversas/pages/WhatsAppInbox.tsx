@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
+import { toast } from 'sonner'
 
 import ConversationList from '../../components/ConversationList'
 import ChatWindow from '../../components/ChatWindow'
@@ -41,6 +42,7 @@ export default function WhatsAppInbox() {
   const {
     conversations,
     loading,
+    error,
     reload,
     markAsRead,
     ramalNotifications,
@@ -75,6 +77,7 @@ export default function WhatsAppInbox() {
 
   const [selectedId, setSelectedId] =
     useState<string>()
+  const selectionIntentRef = useRef(0)
 
   // Mantém a lista visível na primeira abertura do celular,
   // mesmo quando há uma conversa pré-selecionada no desktop.
@@ -130,6 +133,7 @@ export default function WhatsAppInbox() {
       (
         selectedConversationId: string
       ) => {
+        selectionIntentRef.current += 1
         setSelectedId(
           selectedConversationId
         )
@@ -149,6 +153,7 @@ export default function WhatsAppInbox() {
 
   const handleBackToConversations =
     useCallback(() => {
+      selectionIntentRef.current += 1
       setSelectedId(undefined)
       setMobileChatOpen(false)
       setMobileContactPanelOpen(false)
@@ -175,30 +180,22 @@ export default function WhatsAppInbox() {
 
   const handleConversationCreated = useCallback(
     async (conversationId: string) => {
-      const updatedConversations =
-        await reload()
-
-      const conversationExists =
-        updatedConversations.some(
-          conversation =>
-            conversation.id === conversationId
-        )
-
-      console.log(
-        '🧪 Nova conversa → reload do Inbox:',
-        {
-          conversationId,
-          total:
-            updatedConversations.length,
-          encontrada:
-            conversationExists,
+      const intent = ++selectionIntentRef.current
+      try {
+        const updatedConversations = await reload()
+        if (intent !== selectionIntentRef.current) return
+        if (!updatedConversations.some(conversation => conversation.id === conversationId)) {
+          toast.warning('A conversa foi registrada, mas ainda não apareceu na lista. Atualize a lista antes de tentar novamente.')
+          return
         }
-      )
-
-      setSelectedId(conversationId)
-      setMobileChatOpen(true)
-      setMobileContactPanelOpen(false)
-      setContactPanelOpen(true)
+        setSelectedId(conversationId)
+        setMobileChatOpen(true)
+        setMobileContactPanelOpen(false)
+        setContactPanelOpen(true)
+      } catch (err) {
+        console.error('Inbox: falha ao atualizar lista após criar conversa', err)
+        toast.warning('Conversa registrada. Não foi possível atualizar a lista agora; não cadastre novamente.')
+      }
     },
     [reload]
   )
@@ -509,6 +506,8 @@ export default function WhatsAppInbox() {
                 ramalNotifications={ramalNotifications}
                 selectedId={selectedId}
                 loading={loading}
+                error={error}
+                onRetry={() => { void reload().catch(err => console.error('Inbox: nova tentativa falhou', err)) }}
                 agendaRefreshKey={
                   agendaRefreshKey
                 }

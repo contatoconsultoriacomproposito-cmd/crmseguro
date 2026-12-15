@@ -76,6 +76,8 @@ export default function ChatWindow({
   onAgendaChanged,
 }: ChatWindowProps) {
     const whatsapp = useWhatsApp();
+    const activeConversationIdRef = useRef(conversation?.id);
+    activeConversationIdRef.current = conversation?.id;
 
     const avatarUrl = conversation?.contact.avatar?.trim() || ''
 
@@ -2073,7 +2075,9 @@ const timelineItems =
             <HeaderIconButton title="Central de documentos" active={activeMenu === 'documentos'} onClick={() => toggleMenu('documentos')}>
                 <FolderOpen size={18}/>
             </HeaderIconButton>
-            {activeMenu === 'documentos' && (<DocumentosMenu conversationId={conversation.id} onClose={() => setActiveMenu(null)} onAdicionarDocumento={() => {
+            {activeMenu === 'documentos' && (<DocumentosMenu key={conversation.id} conversationId={conversation.id} onClose={() => {
+                if (activeConversationIdRef.current === conversation.id) setActiveMenu(null);
+            }} onAdicionarDocumento={() => {
                 setActiveMenu(null);
                 setModalDocumentoAberto(true);
             }}
@@ -2248,11 +2252,9 @@ const timelineItems =
         }
 
         try {
+            const targetConversationId = conversation.id
             await send(data)
-
-            setReplyMessage(
-            null,
-            )
+            if (activeConversationIdRef.current === targetConversationId) setReplyMessage(null)
         } catch (error) {
             if (
             isStorageLimitError(

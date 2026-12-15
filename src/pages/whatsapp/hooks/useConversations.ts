@@ -51,6 +51,11 @@ export function useConversations() {
   const activeUserRef = useRef(userId)
   activeUserRef.current = userId
   const requestVersionRef = useRef(0)
+  const reloadQueueRef = useRef<{
+    generation: number
+    running: Promise<WhatsAppConversation[]> | null
+    queued: Promise<WhatsAppConversation[]> | null
+  } | null>(null)
 
   const cacheInicial = obterCacheConversas(userId)
 
@@ -85,50 +90,75 @@ export function useConversations() {
     useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    conversationsRef.current = conversations
-  }, [conversations])
+    if (loadedUserId === userId) conversationsRef.current = conversations
+  }, [conversations, loadedUserId, userId])
 
   const fetchConversations = useCallback(
-    async (
-      isSilent = false
-    ): Promise<WhatsAppConversation[]> => {
+    async (isSilent = false): Promise<WhatsAppConversation[]> => {
       const targetUser = userId
-      if (!targetUser) return []
-      const requestVersion = ++requestVersionRef.current
-      if (!isSilent) setLoading(true)
-      setError(null)
+      if (!targetUser || activeUserRef.current !== targetUser) return []
+      const generation = requestVersionRef.current
+      const isCurrent = () => activeUserRef.current === targetUser &&
+        requestVersionRef.current === generation
+      if (!reloadQueueRef.current || reloadQueueRef.current.generation !== generation) {
+        reloadQueueRef.current = { generation, running: null, queued: null }
+      }
+      const queue = reloadQueueRef.current
 
-      try {
-        const data = await whatsapp.getConversations()
-        if (activeUserRef.current !== targetUser || requestVersion !== requestVersionRef.current) {
-          return []
-        }
-        conversationsRef.current = data
-        setConversations(data)
-        setLoadedUserId(targetUser)
-        salvarCacheConversas(targetUser, data)
-        return data
-      } catch (err) {
-        const error =
-          err instanceof Error
-            ? err
-            : new Error(
-                'Erro ao carregar conversas.'
-              )
-
-        if (activeUserRef.current === targetUser && requestVersion === requestVersionRef.current) {
-          setError(error)
-          throw error
-        }
-        return []
-      } finally {
-        if (!isSilent && activeUserRef.current === targetUser && requestVersion === requestVersionRef.current) {
-          setLoading(false)
+      const execute = async (): Promise<WhatsAppConversation[]> => {
+        if (!isCurrent()) return []
+        // Uma atualização do Inbox nunca encobre uma lista que já existe.
+        if (!isSilent && conversationsRef.current.length === 0) setLoading(true)
+        setError(null)
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        try {
+          const data = await Promise.race([
+            whatsapp.getConversations(),
+            new Promise<never>((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('Tempo limite ao atualizar conversas. Tente novamente.')), 25000)
+            }),
+          ])
+          if (!isCurrent()) return []
+          conversationsRef.current = data
+          setConversations(data)
+          setLoadedUserId(targetUser)
+          salvarCacheConversas(targetUser, data)
+          return data
+        } catch (err) {
+          if (!isCurrent()) return []
+          const failure = err instanceof Error ? err : new Error('Erro ao carregar conversas.')
+          setError(failure)
+          throw failure
+        } finally {
+          if (timeout !== undefined) clearTimeout(timeout)
+          // Inclusive uma consulta silenciosa deve liberar o loading inicial.
+          if (isCurrent()) setLoading(false)
         }
       }
+
+      const start = (): Promise<WhatsAppConversation[]> => {
+        const task = execute().finally(() => {
+          if (queue.running === task) queue.running = null
+        })
+        queue.running = task
+        return task
+      }
+      // Um reload solicitado após a criação de uma conversa aguarda uma
+      // consulta NOVA, nunca reutiliza o snapshot iniciado antes do cadastro.
+      if (queue.queued) return queue.queued
+      if (queue.running) {
+        queue.queued = queue.running.catch(() => []).then(() => {
+          queue.queued = null
+          return start()
+        })
+        return queue.queued
+      }
+      return start()
     },
     [whatsapp, userId]
   )
+
+  const reload = useCallback(() => fetchConversations(false), [fetchConversations])
 
   const scheduleSilentReload = useCallback(() => {
     if (reloadTimerRef.current) {
@@ -137,7 +167,7 @@ export function useConversations() {
 
     reloadTimerRef.current = setTimeout(() => {
       reloadTimerRef.current = null
-      void fetchConversations(true)
+      void fetchConversations(true).catch(err => console.error('Inbox: atualização silenciosa falhou', err))
     }, 120)
   }, [fetchConversations])
 
@@ -274,7 +304,11 @@ useEffect(() => {
     return
   }
   setLoading(!cached)
-  void fetchConversations(Boolean(cached))
+  void fetchConversations(Boolean(cached)).catch(err => console.error('Inbox: carregamento inicial falhou', err))
+  return () => {
+    requestVersionRef.current += 1
+    reloadQueueRef.current = null
+  }
 }, [userId, fetchConversations])
 
 const fetchRamalNotifications = useCallback(async () => {
@@ -608,9 +642,7 @@ useEffect(() => {
     loading,
     error,
 
-    reload: async () => {
-      return await fetchConversations(false)
-    },
+    reload,
 
     markAsRead,
     updateConversationKanban,

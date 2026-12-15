@@ -233,10 +233,18 @@ function mesclarResolvidos(
   current: WhatsAppTimelineItem[],
   resolved: WhatsAppTimelineItem[]
 ): WhatsAppTimelineItem[] {
-  return normalizarTimeline([
-    ...current,
-    ...resolved,
-  ])
+  const atualPorChave = new Map(current.map(item => [item.cursor_chave, item]))
+  const atualizados = resolved.map(item => {
+    const atual = atualPorChave.get(item.cursor_chave)
+    if (!atual || item.tipo_evento !== 'MENSAGEM') return item
+    const antes = atual.dados as any
+    const depois = item.dados as any
+    // A assinatura pode terminar depois de um webhook de entrega/leitura.
+    // Só a mídia resolvida deve vencer, não o status antigo.
+    return { ...atual, dados: { ...antes, midia: depois?.midia
+      ? { ...antes?.midia, ...depois.midia } : antes?.midia } }
+  })
+  return normalizarTimeline([...current, ...atualizados])
 }
 
 export function useWhatsAppTimeline(
@@ -264,6 +272,7 @@ export function useWhatsAppTimeline(
 
   const requestSequenceRef =
     useRef(0)
+  const itemsConversationRef = useRef<string | undefined>(undefined)
   const activeConversationRef = useRef(conversationId)
   activeConversationRef.current = conversationId
   const removerMensagem = useCallback((id: string) => {
@@ -288,6 +297,8 @@ export function useWhatsAppTimeline(
         nextCursor:
           WhatsAppTimelineCursor | null
       ) => {
+        if (activeConversationRef.current !== conversationId) return
+        itemsConversationRef.current = conversationId
         const normalized =
           normalizarTimeline(nextItems)
 
@@ -309,6 +320,8 @@ export function useWhatsAppTimeline(
 
   const carregarInicial =
     useCallback(async () => {
+      if (activeConversationRef.current !== conversationId) return
+      itemsConversationRef.current = conversationId
       if (!conversationId) {
         requestSequenceRef.current += 1
 
@@ -441,9 +454,9 @@ export function useWhatsAppTimeline(
         pagina.items.filter(
           item =>
             (item.tipo_evento !== 'MENSAGEM' || !ausentes.has(item.id)) &&
-            !chavesAntes.has(
-              item.cursor_chave
-            )
+            (!chavesAntes.has(item.cursor_chave) ||
+              (item.tipo_evento === 'MENSAGEM' && Boolean((item.dados as any)?.midia) &&
+               !((snapshotAtual.find(anterior => anterior.cursor_chave === item.cursor_chave)?.dados as any)?.midia?.url)))
         )
 
       if (
@@ -506,6 +519,9 @@ export function useWhatsAppTimeline(
   return
 }
 
+      setItems([])
+      setHasMore(false)
+      cursorRef.current = null
       setLoading(true)
       setError(null)
 
@@ -636,7 +652,8 @@ export function useWhatsAppTimeline(
   const carregarAnteriores =
     useCallback(async () => {
       if (
-        !conversationId ||
+        !conversationId || activeConversationRef.current !== conversationId ||
+        itemsConversationRef.current !== conversationId ||
         loading ||
         loadingOlder ||
         !hasMore ||
@@ -737,7 +754,8 @@ export function useWhatsAppTimeline(
 
   const atualizarRecentes =
     useCallback(async () => {
-      if (!conversationId) {
+      if (!conversationId || activeConversationRef.current !== conversationId ||
+          itemsConversationRef.current !== conversationId) {
         return
       }
 
@@ -868,8 +886,8 @@ const resolverMidiaDaMensagem =
       mensagemId: string
     ) => {
       if (
-        !conversationId ||
-        !mensagemId
+        !conversationId || activeConversationRef.current !== conversationId ||
+        itemsConversationRef.current !== conversationId || !mensagemId
       ) {
         return
       }
@@ -942,6 +960,7 @@ const resolverMidiaDaMensagem =
 
 const agendarAtualizacaoRecentes =
   useCallback(() => {
+      if (activeConversationRef.current !== conversationId) return
       if (
         realtimeRefreshRef.current
       ) {
@@ -957,7 +976,7 @@ const agendarAtualizacaoRecentes =
 
           void atualizarRecentes()
         }, 150)
-    }, [atualizarRecentes])
+    }, [atualizarRecentes, conversationId])
 
   useEffect(() => {
     void carregarInicial()
@@ -1023,6 +1042,7 @@ const agendarAtualizacaoRecentes =
                 'whatsapp_mensagens',
             },
             payload => {
+              if (!ativo || activeConversationRef.current !== conversationId) return
               if (payload.eventType === 'DELETE') {
                 const id = payload.old?.id
                 if (typeof id === 'string') removerMensagem(id)
@@ -1068,6 +1088,7 @@ const agendarAtualizacaoRecentes =
                 'whatsapp_midias',
             },
             async payload => {
+              if (!ativo || activeConversationRef.current !== conversationId) return
               const mensagemId =
                 payload.new
                   ?.mensagem_id
@@ -1109,6 +1130,7 @@ const agendarAtualizacaoRecentes =
               }
 
               if (
+                !ativo || activeConversationRef.current !== conversationId ||
                 mensagem?.conversa_id !==
                 conversationId
               ) {
@@ -1135,6 +1157,7 @@ const agendarAtualizacaoRecentes =
 
 
             () => {
+              if (!ativo || activeConversationRef.current !== conversationId) return
               agendarAtualizacaoRecentes()
             }
           )
@@ -1175,10 +1198,10 @@ const agendarAtualizacaoRecentes =
   ])
 
   return {
-    items,
-    loading,
-    loadingOlder,
-    hasMore,
+    items: itemsConversationRef.current === conversationId ? items : [],
+    loading: itemsConversationRef.current !== conversationId ? Boolean(conversationId) : loading,
+    loadingOlder: itemsConversationRef.current === conversationId && loadingOlder,
+    hasMore: itemsConversationRef.current === conversationId && hasMore,
     error,
     carregarAnteriores,
     atualizarRecentes,

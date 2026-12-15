@@ -148,6 +148,7 @@ export function useMessages(
   ) => void
 ) {
   const whatsapp = useWhatsApp()
+  const mountedRef = useRef(true)
 
   const [messages, setMessages] =
     useState<WhatsAppMessage[]>([])
@@ -315,7 +316,7 @@ export function useMessages(
     ): Promise<
       WhatsAppMessage | undefined
     > => {
-      if (!conversationId) return
+      if (!conversationId || !mountedRef.current || activeConversationIdRef.current !== conversationId) return
 
       const sendConversationId =
         conversationId
@@ -344,7 +345,7 @@ export function useMessages(
 
       try {
         const atualizarProgresso = (progress: SendProgress) => {
-          if (activeConversationIdRef.current !== sendConversationId) return
+          if (!mountedRef.current) return
           const atual = optimisticMessagesRef.current.get(optimisticMessage.id)
           if (!atual || atual.status !== 'pending') return
           const atualizado: WhatsAppMessage & WithMessageProgress = {
@@ -352,9 +353,11 @@ export function useMessages(
             sendProgress: progress,
           }
           optimisticMessagesRef.current.set(optimisticMessage.id, atualizado)
-          setMessages(current => current.map(item =>
-            item.id === optimisticMessage.id ? atualizado : item
-          ))
+          if (activeConversationIdRef.current === sendConversationId) {
+            setMessages(current => activeConversationIdRef.current === sendConversationId
+              ? current.map(item => item.id === optimisticMessage.id ? atualizado : item)
+              : current)
+          }
         }
         const dadosEnvio: SendMessageData & WithSendProgress & WithStoredDocument = {
           ...data,
@@ -378,7 +381,7 @@ export function useMessages(
          * exibida.
          */
         if (
-          activeConversationIdRef.current !==
+          !mountedRef.current || activeConversationIdRef.current !==
           sendConversationId
         ) {
           optimisticMessagesRef.current.delete(
@@ -401,6 +404,7 @@ export function useMessages(
         )
 
         setMessages(current => {
+          if (activeConversationIdRef.current !== sendConversationId) return current
           const withoutOptimistic =
             current.filter(
               currentMessage =>
@@ -425,41 +429,28 @@ export function useMessages(
                 'Erro ao enviar mensagem'
               )
 
-        const failedMessage:
-          WhatsAppMessage = {
+        if (!mountedRef.current) {
+          optimisticMessagesRef.current.delete(optimisticMessage.id)
+          revokeObjectUrl(optimisticMessage.id)
+          throw currentError
+        }
+        const failedMessage: WhatsAppMessage = {
           ...optimisticMessage,
           status: 'failed',
         }
-
-        optimisticMessagesRef.current.set(
-            optimisticMessage.id,
-            failedMessage
-          )
-
-          /**
-           * Se o usuário já mudou de conversa,
-           * não contaminamos o estado visual da
-           * conversa atual com a falha do envio anterior.
-           */
-          if (
-            activeConversationIdRef.current !==
-            sendConversationId
-          ) {
-            setError(currentError)
-
-            throw currentError
-          }
-
-          setMessages(current =>
-            current.map(
-            currentMessage =>
-              currentMessage.id ===
-              optimisticMessage.id
-                ? failedMessage
-                : currentMessage
-          )
-        )
-
+        // Falhas de outro chat não alteram o erro ou a timeline visível.
+        if (activeConversationIdRef.current !== sendConversationId) {
+          revokeObjectUrl(optimisticMessage.id)
+          optimisticMessagesRef.current.set(optimisticMessage.id, {
+            ...failedMessage,
+            media: failedMessage.media ? { ...failedMessage.media, url: '' } : undefined,
+          })
+          throw currentError
+        }
+        optimisticMessagesRef.current.set(optimisticMessage.id, failedMessage)
+        setMessages(current => activeConversationIdRef.current !== sendConversationId ? current : current.map(
+          currentMessage => currentMessage.id === optimisticMessage.id ? failedMessage : currentMessage
+        ))
         setError(currentError)
 
         throw currentError
@@ -474,25 +465,30 @@ export function useMessages(
   )
 
   useEffect(() => {
-    clearOptimisticMessages()
-
-    setMessages([])
-    setError(null)
-
-    if (conversationId) {
-      void marcarComoLida()
-    }
-  }, [
-    conversationId,
-    clearOptimisticMessages,
-    marcarComoLida,
-  ])
-
-  useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       clearOptimisticMessages()
     }
   }, [clearOptimisticMessages])
+
+  useEffect(() => {
+    // O upload continua em segundo plano. Mantemos apenas previews pendentes
+    // (e falhas sem blob) de outras conversas até o resultado do envio.
+    for (const [id, message] of optimisticMessagesRef.current) {
+      if (message.conversationId !== conversationId && message.status === 'failed') {
+        revokeObjectUrl(id)
+        if (message.media?.url) optimisticMessagesRef.current.set(id, {
+          ...message, media: { ...message.media, url: '' },
+        })
+      }
+    }
+    setMessages(sortMessages([...optimisticMessagesRef.current.values()].filter(
+      message => message.conversationId === conversationId
+    )))
+    setError(null)
+    if (conversationId) void marcarComoLida()
+  }, [conversationId, marcarComoLida, revokeObjectUrl])
 
   const removerMensagem = useCallback((messageId: string) => {
     optimisticMessagesRef.current.delete(messageId)
@@ -502,7 +498,7 @@ export function useMessages(
 
   return {
     removerMensagem,
-    messages,
+    messages: messages.filter(message => message.conversationId === conversationId),
     loading: false,
     error,
     send,
