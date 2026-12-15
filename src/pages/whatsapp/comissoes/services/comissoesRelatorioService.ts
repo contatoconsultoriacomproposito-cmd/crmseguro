@@ -59,9 +59,20 @@ export const CAMPOS_RELATORIO_COMISSOES: DefinicaoCampo[] = [
   { id:"situacao_corretor", titulo:"Situação corretor", grupo:"financeiro", valor:i=>i.situacao_pagamento_corretor ?? "—" },
 ];
 export const CAMPOS_PADRAO_RELATORIO: CampoRelatorioComissoes[] = ["cliente","apolice","produto","seguradora","corretor","comissao_bruta","comissao_corretora","comissao_corretor","recebido","pago_corretor"];
+export const CARTOES_RESUMO_COMISSOES = [
+  { id: "bruta", titulo: "BRUTA", chave: "valor_comissao_bruta" },
+  { id: "previsto_receber", titulo: "PREVISTO RECEBER", chave: "valor_total_a_receber" },
+  { id: "recebido", titulo: "RECEBIDO", chave: "valor_recebido" },
+  { id: "previsto_pagar", titulo: "PREVISTO PAGAR", chave: "valor_total_a_pagar" },
+  { id: "pago", titulo: "PAGO", chave: "valor_pago" },
+] as const;
+export type CartaoResumoComissoes = typeof CARTOES_RESUMO_COMISSOES[number]["id"];
+export const CARTOES_PADRAO_RESUMO: CartaoResumoComissoes[] = CARTOES_RESUMO_COMISSOES.map(c => c.id);
+
 export interface OpcoesPdfRelatorioComissoes {
   titulo?: string; subtitulo?: string; filtrosDescricao?: string[]; participanteNome?: string | null; nomeArquivo?: string;
   campos?: CampoRelatorioComissoes[]; mostrarResumo?: boolean;
+  cartoesResumo?: CartaoResumoComissoes[];
 }
 export async function buscarDadosRelatorioComissoes(filtros: FiltrosComissoes = {}): Promise<DadosRelatorioComissoes> {
   const filtrosSemPaginacao = { ...filtros, pagina:1, limite:100 };
@@ -117,8 +128,11 @@ export function gerarPdfRelatorioComissoes(dados: DadosRelatorioComissoes, opcoe
   let y = 34;
   const legenda = [opcoes.subtitulo?.trim(), ...(opcoes.filtrosDescricao ?? []), opcoes.participanteNome ? `Participante: ${opcoes.participanteNome}` : ""].filter(Boolean).join("  |  ");
   if (legenda) { pdf.setTextColor(88,101,120);pdf.setFontSize(8);const linhas=pdf.splitTextToSize(legenda,largura-25);pdf.text(linhas,12,y);y+=linhas.length*4.2+3; }
-  if (opcoes.mostrarResumo !== false) {
-    const metricas: Array<[string,number]> = [["BRUTA",dados.resumo.valor_comissao_bruta],["PREVISTO RECEBER",dados.resumo.valor_total_a_receber],["RECEBIDO",dados.resumo.valor_recebido],["PREVISTO PAGAR",dados.resumo.valor_total_a_pagar],["PAGO",dados.resumo.valor_pago]];
+  const cartoesSelecionados = new Set(opcoes.cartoesResumo ?? CARTOES_PADRAO_RESUMO);
+  const metricas = CARTOES_RESUMO_COMISSOES
+    .filter(c => cartoesSelecionados.has(c.id))
+    .map(c => [c.titulo, dados.resumo[c.chave]] as const);
+  if (opcoes.mostrarResumo !== false && metricas.length > 0) {
     const passo=(largura-24)/metricas.length;
     metricas.forEach(([rotulo,valor],idx)=>{const x=12+idx*passo;pdf.setFillColor(246,248,252);pdf.setDrawColor(226,231,239);pdf.roundedRect(x+0.7,y,passo-2,19,2,2,"FD");pdf.setFont("helvetica","normal");pdf.setFontSize(7);pdf.setTextColor(93,105,125);pdf.text(rotulo,x+3,y+6);pdf.setFont("helvetica","bold");pdf.setFontSize(10);pdf.setTextColor(31,48,72);pdf.text(moeda(valor),x+3,y+14);});
     y+=25;
