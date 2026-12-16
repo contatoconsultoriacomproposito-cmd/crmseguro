@@ -1,3 +1,4 @@
+import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -255,19 +256,11 @@ export default function SinistrosLista() {
       ),
     ];
 
-    const clienteLegadoIds = [
-      ...new Set(
-        lista
-          .map((item) => item.cliente_id_legado)
-          .filter((id): id is string => Boolean(id))
-      ),
-    ];
 
     const [
       responsaveisResponse,
       pessoasResponse,
       empresasResponse,
-      clientesLegadosResponse,
     ] = await Promise.all([
       responsavelIds.length > 0
         ? supabase
@@ -290,12 +283,6 @@ export default function SinistrosLista() {
             .in("id", empresaIds)
         : Promise.resolve({ data: [], error: null }),
 
-      clienteLegadoIds.length > 0
-        ? supabase
-            .from("tab_clientes")
-            .select("id, nome_razao_social, nome_fantasia")
-            .in("id", clienteLegadoIds)
-        : Promise.resolve({ data: [], error: null }),
     ]);
 
     if (responsaveisResponse.error) {
@@ -310,9 +297,6 @@ export default function SinistrosLista() {
       throw empresasResponse.error;
     }
 
-    if (clientesLegadosResponse.error) {
-      throw clientesLegadosResponse.error;
-    }
 
     const mapaResponsaveis: Record<string, PerfilResponsavel> = {};
     const mapaPessoas: Record<string, PessoaCrm> = {};
@@ -331,9 +315,15 @@ export default function SinistrosLista() {
       mapaEmpresas[item.id] = item;
     });
 
-    (clientesLegadosResponse.data ?? []).forEach((item: ClienteLegado) => {
-      mapaClientesLegados[item.id] = item;
-    });
+    for (const item of lista) {
+      if (item.crm_pessoa_id || item.crm_empresa_id || !item.cliente_id_legado || mapaClientesLegados[`${item.corretora_id}:${item.cliente_id_legado}`]) continue;
+      const encontrado = await resolverClienteHistorico(item.corretora_id, item.cliente_id_legado);
+      if (!encontrado) continue;
+      const dados = encontrado.row.dados;
+      mapaClientesLegados[`${item.corretora_id}:${item.cliente_id_legado}`] = { id: item.cliente_id_legado,
+        nome_razao_social: dados?.razao_social || dados?.nome || dados?.nome_completo || dados?.nome_razao_social || null,
+        nome_fantasia: dados?.nome_fantasia || null };
+    }
 
     setResponsaveis(mapaResponsaveis);
     setPessoas(mapaPessoas);
@@ -402,7 +392,7 @@ export default function SinistrosLista() {
       }
 
       if (sinistro.cliente_id_legado) {
-        const cliente = clientesLegados[sinistro.cliente_id_legado];
+        const cliente = clientesLegados[`${sinistro.corretora_id}:${sinistro.cliente_id_legado}`];
 
         if (cliente) {
           return (

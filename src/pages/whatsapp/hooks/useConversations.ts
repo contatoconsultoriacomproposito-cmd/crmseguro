@@ -161,14 +161,13 @@ export function useConversations() {
   const reload = useCallback(() => fetchConversations(false), [fetchConversations])
 
   const scheduleSilentReload = useCallback(() => {
-    if (reloadTimerRef.current) {
-      clearTimeout(reloadTimerRef.current)
-    }
+    // Agrupa eventos em janela fixa, sem adiar indefinidamente o refresh.
+    if (reloadTimerRef.current) return
 
     reloadTimerRef.current = setTimeout(() => {
       reloadTimerRef.current = null
       void fetchConversations(true).catch(err => console.error('Inbox: atualização silenciosa falhou', err))
-    }, 120)
+    }, 180)
   }, [fetchConversations])
 
   const promoteConversationFromMessage = useCallback(
@@ -502,6 +501,12 @@ useEffect(() => {
                 return conversation
               }
 
+              const unreadCount = typeof updatedConversation.unread_count === 'number'
+                ? updatedConversation.unread_count : conversation.unreadCount
+              const assignedUserId = updatedConversation.responsavel_id ?? undefined
+              if (unreadCount === conversation.unreadCount && assignedUserId === conversation.assignedUserId) {
+                return conversation
+              }
               return {
                 ...conversation,
 

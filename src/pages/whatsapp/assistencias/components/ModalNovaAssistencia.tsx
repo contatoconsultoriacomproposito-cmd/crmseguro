@@ -1,3 +1,4 @@
+import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -24,7 +25,7 @@ import {
   type CrmApoliceCliente,
 } from "../../services/crmSinistroService";
 
-type TipoClienteAssistencia = "PF" | "PJ" | "LEGADO";
+type TipoClienteAssistencia = "PF" | "PJ";
 
 interface ClienteAssistencia {
   id: string;
@@ -32,7 +33,7 @@ interface ClienteAssistencia {
   nome: string;
   documento: string | null;
   corretor_id: string | null;
-  origem: "crm_pessoas" | "crm_empresas" | "tab_clientes";
+  origem: "crm_pessoas" | "crm_empresas";
 }
 
 interface ResponsavelOpcao {
@@ -162,7 +163,7 @@ function formatarDocumento(
   }
 
   if (
-    (tipo === "PJ" || tipo === "LEGADO") &&
+    tipo === "PJ" &&
     numeros.length === 14
   ) {
     return numeros.replace(
@@ -224,15 +225,6 @@ function obterNomeEmpresa(
   );
 }
 
-function obterNomeLegado(
-  cliente: Record<string, any>
-): string {
-  return (
-    cliente.nome_fantasia ||
-    cliente.nome_razao_social ||
-    "Cliente sem nome"
-  );
-}
 
 const estadoInicial = (): FormState => ({
   cliente: null,
@@ -444,24 +436,11 @@ export default function ModalNovaAssistencia({
             )
             .limit(15),
 
-          supabase
-            .from("tab_clientes")
-            .select(
-              "id, tipo_cliente, cpf_cnpj, nome_razao_social, nome_fantasia, corretor_id"
-            )
-            .eq("corretora_id", corretoraId)
-            .or(
-              documento
-                ? `cpf_cnpj.ilike.%${documento}%,nome_razao_social.ilike.${termoLike},nome_fantasia.ilike.${termoLike}`
-                : `nome_razao_social.ilike.${termoLike},nome_fantasia.ilike.${termoLike}`
-            )
-            .limit(15),
         ];
 
         const [
           pessoasResult,
           empresasResult,
-          legadosResult,
         ] = await Promise.all(consultas);
 
         if (pessoasResult.error) {
@@ -470,10 +449,6 @@ export default function ModalNovaAssistencia({
 
         if (empresasResult.error) {
           throw empresasResult.error;
-        }
-
-        if (legadosResult.error) {
-          throw legadosResult.error;
         }
 
         const pessoas: ClienteAssistencia[] = (
@@ -498,21 +473,9 @@ export default function ModalNovaAssistencia({
           origem: "crm_empresas",
         }));
 
-        const legados: ClienteAssistencia[] = (
-          legadosResult.data ?? []
-        ).map((cliente: any) => ({
-          id: cliente.id,
-          tipo: "LEGADO",
-          nome: obterNomeLegado(cliente),
-          documento: cliente.cpf_cnpj ?? null,
-          corretor_id: cliente.corretor_id ?? null,
-          origem: "tab_clientes",
-        }));
-
         const resultado = [
           ...pessoas,
           ...empresas,
-          ...legados,
         ].sort((a, b) =>
           a.nome.localeCompare(b.nome, "pt-BR")
         );
@@ -600,19 +563,11 @@ export default function ModalNovaAssistencia({
               "[ASSISTENCIA] usando busca normal do cliente"
             );
 
-            const parametros =
-              cliente.origem === "crm_pessoas"
-                ? {
-                    crm_pessoa_id: cliente.id,
-                  }
-                : cliente.origem === "crm_empresas"
-                ? {
-                    crm_empresa_id: cliente.id,
-                  }
-                : {
-                    cliente_id_legado:
-                      cliente.id,
-                  };
+            const parametros = cliente.origem === "crm_pessoas"
+
+              ? { crm_pessoa_id: cliente.id }
+
+              : { crm_empresa_id: cliente.id };
 
             resultado =
               await buscarApolicesDoCliente(
@@ -708,29 +663,11 @@ export default function ModalNovaAssistencia({
             };
           }
         } else {
-          const { data, error } = await supabase
-            .from("tab_clientes")
-            .select(
-              "id, cpf_cnpj, nome_razao_social, nome_fantasia, corretor_id"
-            )
-            .eq("id", cliente.id)
-            .eq("corretora_id", corretoraId)
-            .maybeSingle();
-
-          if (error) {
-            throw error;
-          }
-
-          if (data) {
-            clienteEncontrado = {
-              id: data.id,
-              tipo: "LEGADO",
-              nome: obterNomeLegado(data),
-              documento: data.cpf_cnpj ?? null,
-              corretor_id:
-                data.corretor_id ?? null,
-              origem: "tab_clientes",
-            };
+          const encontrado = await resolverClienteHistorico(corretoraId, cliente.id);
+          if (encontrado) {
+            clienteEncontrado = encontrado.tipo === 'PF'
+              ? { id: encontrado.row.id, tipo: 'PF', nome: obterNomePessoa(encontrado.row.dados), documento: encontrado.row.cpf ?? null, corretor_id: encontrado.row.corretor_id ?? null, origem: 'crm_pessoas' }
+              : { id: encontrado.row.id, tipo: 'PJ', nome: obterNomeEmpresa(encontrado.row.dados), documento: encontrado.row.cnpj ?? null, corretor_id: encontrado.row.corretor_id ?? null, origem: 'crm_empresas' };
           }
         }
 
@@ -909,10 +846,7 @@ export default function ModalNovaAssistencia({
                 ? cliente.id
                 : null,
 
-            cliente_id_legado:
-              cliente.origem === "tab_clientes"
-                ? cliente.id
-                : null,
+            cliente_id_legado: null,
 
             crm_proposta_item_id:
               form.apolice.crm_proposta_item_id,

@@ -1,3 +1,4 @@
+import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -424,38 +425,17 @@ export default function AssistenciaDetalhes() {
         // =========================
 
         else if (item.cliente_id_legado) {
-            const {
-            data: clienteLegado,
-            error: clienteLegadoError,
-            } = await supabase
-            .from("tab_clientes")
-            .select(
-                "id, tipo_cliente, cpf_cnpj, nome_razao_social, nome_fantasia"
-            )
-            .eq("id", item.cliente_id_legado)
-            .maybeSingle();
-
-            if (clienteLegadoError) {
-            throw clienteLegadoError;
-            }
-
-            if (clienteLegado) {
+          const encontrado = await resolverClienteHistorico(item.corretora_id, item.cliente_id_legado);
+          if (encontrado) {
+            const dados = encontrado.row.dados;
             setCliente({
-                nome:
-                clienteLegado.nome_fantasia ||
-                clienteLegado.nome_razao_social ||
-                "Cliente legado",
-                documento:
-                clienteLegado.cpf_cnpj || null,
-                tipo: "LEGADO",
+              tipo: encontrado.tipo,
+              documento: (encontrado.tipo === 'PF' ? encontrado.row.cpf : encontrado.row.cnpj) ?? null,
+              nome: dados?.nome_fantasia || dados?.razao_social || dados?.nome || dados?.nome_completo || dados?.nome_razao_social || 'Cliente sem nome',
             });
-            } else {
-            setCliente({
-                nome: "Cliente legado não encontrado",
-                documento: null,
-                tipo: "LEGADO",
-            });
-            }
+          } else {
+            setCliente({ nome: 'Cliente histórico não encontrado no CRM', documento: null, tipo: 'LEGADO' });
+          }
         }
 
         // =========================

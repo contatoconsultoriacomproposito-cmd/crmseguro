@@ -1,3 +1,4 @@
+import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -369,28 +370,14 @@ export default function SinistroDetalhes() {
           })()
         );
       } else if (sinistroAtual.cliente_id_legado) {
-        tarefas.push(
-          (async () => {
-            const { data } = await supabase
-              .from("tab_clientes")
-              .select(
-                "tipo_cliente, cpf_cnpj, nome_razao_social, nome_fantasia"
-              )
-              .eq("id", sinistroAtual.cliente_id_legado)
-              .maybeSingle();
-
-            if (data) {
-              setCliente({
-                tipo: "LEGADO",
-                documento: data.cpf_cnpj ?? null,
-                nome:
-                  data.nome_fantasia ||
-                  data.nome_razao_social ||
-                  "Cliente sem nome",
-              });
-            }
-          })()
-        );
+        tarefas.push((async () => {
+          const encontrado = await resolverClienteHistorico(sinistroAtual.corretora_id, sinistroAtual.cliente_id_legado!);
+          if (encontrado) {
+            const dados = encontrado.row.dados;
+            setCliente({ tipo: encontrado.tipo, documento: (encontrado.tipo === 'PF' ? encontrado.row.cpf : encontrado.row.cnpj) ?? null,
+              nome: dados?.nome_fantasia || dados?.razao_social || dados?.nome || dados?.nome_completo || dados?.nome_razao_social || 'Cliente sem nome' });
+          }
+        })());
       }
 
       await Promise.all(tarefas);

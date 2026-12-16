@@ -262,6 +262,11 @@ export function useWhatsAppTimeline(
   const [hasMore, setHasMore] =
     useState(false)
 
+  const hasMoreRef = useRef(false)
+  hasMoreRef.current = hasMore
+  const refreshQueueRef = useRef<{ sequence: number; running: Promise<void> | null; pending: boolean } | null>(null)
+  const midiasPendentesRef = useRef(new Set<string>())
+
   const [error, setError] =
     useState<Error | null>(null)
 
@@ -303,6 +308,7 @@ export function useWhatsAppTimeline(
           normalizarTimeline(nextItems)
 
         setItems(normalized)
+        hasMoreRef.current = nextHasMore
         setHasMore(nextHasMore)
         cursorRef.current = nextCursor
 
@@ -326,6 +332,7 @@ export function useWhatsAppTimeline(
         requestSequenceRef.current += 1
 
         setItems([])
+        hasMoreRef.current = false
         setHasMore(false)
         setLoading(false)
         setLoadingOlder(false)
@@ -361,7 +368,8 @@ export function useWhatsAppTimeline(
    * Nenhum loading é exibido.
    */
   setItems(cached.items)
-  setHasMore(cached.hasMore)
+  hasMoreRef.current = cached.hasMore
+        setHasMore(cached.hasMore)
   cursorRef.current =
     cached.cursor
 
@@ -520,7 +528,8 @@ export function useWhatsAppTimeline(
 }
 
       setItems([])
-      setHasMore(false)
+      hasMoreRef.current = false
+        setHasMore(false)
       cursorRef.current = null
       setLoading(true)
       setError(null)
@@ -699,9 +708,8 @@ export function useWhatsAppTimeline(
           return merged
         })
 
-        setHasMore(
-          pagina.hasMore
-        )
+        hasMoreRef.current = pagina.hasMore
+        setHasMore(pagina.hasMore)
 
         cursorRef.current =
           pagina.nextCursor
@@ -752,231 +760,66 @@ export function useWhatsAppTimeline(
       loadingOlder,
     ])
 
-  const atualizarRecentes =
-    useCallback(async () => {
-      if (!conversationId || activeConversationRef.current !== conversationId ||
-          itemsConversationRef.current !== conversationId) {
-        return
-      }
-
-      const sequence = requestSequenceRef.current
-      const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
-      try {
-        const pagina =
-          await buscarTimelineWhatsApp(
-            conversationId,
-            null,
-            PAGE_SIZE
-          )
+  // Uma consulta recente em voo por geração; eventos posteriores pedem uma nova leitura.
+  const atualizarRecentes = useCallback(async () => {
+    if (!conversationId || activeConversationRef.current !== conversationId ||
+        itemsConversationRef.current !== conversationId) return
+    const sequence = requestSequenceRef.current
+    const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
+    let queue = refreshQueueRef.current
+    if (!queue || queue.sequence !== sequence) {
+      queue = { sequence, running: null, pending: false }
+      refreshQueueRef.current = queue
+    }
+    if (queue.running) { queue.pending = true; return queue.running }
+    const currentQueue = queue
+    const task = (async () => {
+    try {
+      do {
+        currentQueue.pending = false
+        const midias = new Set(midiasPendentesRef.current)
+        midiasPendentesRef.current.clear()
+        const pagina = await buscarTimelineWhatsApp(conversationId, null, PAGE_SIZE)
         if (!atual()) return
-
-        /**
-         * Usamos o cache como snapshot síncrono do
-         * estado atual. Assim não dependemos do timing
-         * interno do setState do React para descobrir
-         * quais itens são realmente novos.
-         */
-        const snapshotAtual =
-          obterCacheTimeline(
-            conversationId
-          )?.items ?? []
-
-        const chavesAntes =
-          new Set(
-            snapshotAtual.map(
-              item =>
-                item.cursor_chave
-            )
-          )
-
-        const merged =
-          mesclarPreservandoAtual(
-            snapshotAtual,
-            pagina.items
-          )
-
-        setItems(merged)
-
-        salvarCacheTimeline(
-          conversationId,
-          merged,
-          hasMore,
-          cursorRef.current
-        )
-
-        /**
-         * Para eventos realmente novos, resolvemos
-         * as mídias normalmente.
-         *
-         * Itens que já estavam na tela continuam
-         * usando as signed URLs que já possuíam.
-         */
-        const itensNovos =
-          pagina.items.filter(
-            item =>
-              !chavesAntes.has(
-                item.cursor_chave
-              )
-          )
-
-        /**
-         * Se todos os itens já existiam, não há
-         * motivo para pedir novas signed URLs.
-         */
-        if (
-          itensNovos.length === 0
-        ) {
-          return
-        }
-
-        const itemsComUrls =
-          await resolverUrlsMidias(
-            itensNovos
-          )
-        if (!atual()) return
-
-        setItems(current => {
-          const merged =
-            mesclarResolvidos(
-              current,
-              itemsComUrls
-            )
-
-          salvarCacheTimeline(
-            conversationId,
-            merged,
-            hasMore,
-            cursorRef.current
-          )
-
-          return merged
+        const snapshot = obterCacheTimeline(conversationId)?.items ?? []
+        const anteriores = new Map(snapshot.map(item => [item.cursor_chave, item]))
+        const merged = mesclarPreservandoAtual(snapshot, pagina.items)
+        salvarCacheTimeline(conversationId, merged, hasMoreRef.current, cursorRef.current)
+        setItems(current => atual() ? mesclarPreservandoAtual(current, pagina.items) : current)
+        const resolver = pagina.items.filter(item => {
+          const anterior = anteriores.get(item.cursor_chave)
+          return !anterior || (item.tipo_evento === 'MENSAGEM' &&
+            Boolean((item.dados as any)?.midia) &&
+            (midias.has(item.id) || !(anterior.dados as any)?.midia?.url))
         })
-      } catch (err) {
-        console.error(
-          'Erro ao atualizar eventos recentes:',
-          err
-        )
-      }
-    
-    
-    
-    }, [
-  conversationId,
-  hasMore,
-])
-
-/**
- * Resolve novamente apenas a mensagem cuja
- * linha de mídia acabou de ser criada.
- *
- * Isso cobre a corrida:
- *
- * whatsapp_mensagens
- *      ↓
- * timeline carrega
- *      ↓
- * whatsapp_midias é inserida depois
- *
- * Sem recriar URLs das demais mídias
- * que já estão em cache.
- */
-const resolverMidiaDaMensagem =
-  useCallback(
-    async (
-      mensagemId: string
-    ) => {
-      if (
-        !conversationId || activeConversationRef.current !== conversationId ||
-        itemsConversationRef.current !== conversationId || !mensagemId
-      ) {
-        return
-      }
-
-      const sequence = requestSequenceRef.current
-      const atual = () => activeConversationRef.current === conversationId && sequence === requestSequenceRef.current
-      try {
-        const pagina =
-          await buscarTimelineWhatsApp(
-            conversationId,
-            null,
-            PAGE_SIZE
-          )
-        if (!atual()) return
-
-        const itemMensagem =
-          pagina.items.find(
-            item =>
-              item.tipo_evento ===
-                'MENSAGEM' &&
-              item.id ===
-                mensagemId
-          )
-
-        if (!itemMensagem) {
-          return
+        if (resolver.length) {
+          const resolvidos = await resolverUrlsMidias(resolver)
+          if (!atual()) return
+          setItems(current => {
+            if (!atual()) return current
+            const next = mesclarResolvidos(current, resolvidos)
+            salvarCacheTimeline(conversationId, next, hasMoreRef.current, cursorRef.current)
+            return next
+          })
         }
+      } while (atual() && currentQueue.pending)
+    } catch (err) {
+      console.error('Erro ao atualizar eventos recentes:', err)
+    } finally {
+      currentQueue.running = null
+    }
+    })()
+    currentQueue.running = task
+    return task
+  }, [conversationId])
 
-        const [itemResolvido] =
-          await resolverUrlsMidias([
-            itemMensagem,
-          ])
-
-        if (!itemResolvido) {
-          return
-        }
-
-        if (!atual()) return
-
-        setItems(current => {
-          if (!atual()) return current
-
-          const merged =
-            mesclarResolvidos(
-              current,
-              [itemResolvido]
-            )
-
-          salvarCacheTimeline(
-            conversationId,
-            merged,
-            hasMore,
-            cursorRef.current
-          )
-
-          return merged
-        })
-      } catch (error) {
-        console.error(
-          '❌ Timeline → erro ao resolver mídia recém-criada:',
-          error
-        )
-      }
-    },
-    [
-      conversationId,
-      hasMore,
-    ]
-  )
-
-const agendarAtualizacaoRecentes =
-  useCallback(() => {
-      if (activeConversationRef.current !== conversationId) return
-      if (
-        realtimeRefreshRef.current
-      ) {
-        clearTimeout(
-          realtimeRefreshRef.current
-        )
-      }
-
-      realtimeRefreshRef.current =
-        setTimeout(() => {
-          realtimeRefreshRef.current =
-            null
-
-          void atualizarRecentes()
-        }, 150)
-    }, [atualizarRecentes, conversationId])
+  const agendarAtualizacaoRecentes = useCallback(() => {
+    if (activeConversationRef.current !== conversationId || realtimeRefreshRef.current) return
+    realtimeRefreshRef.current = setTimeout(() => {
+      realtimeRefreshRef.current = null
+      void atualizarRecentes()
+    }, 180)
+  }, [atualizarRecentes, conversationId])
 
   useEffect(() => {
     void carregarInicial()
@@ -1030,7 +873,7 @@ const agendarAtualizacaoRecentes =
 
         channel = supabase
           .channel(
-            `whatsapp-timeline:${conversationId}`
+            `whatsapp-timeline:${conversationId}:${Math.random().toString(36).slice(2)}`
           )
 
           .on(
@@ -1097,6 +940,14 @@ const agendarAtualizacaoRecentes =
                 return
               }
 
+              // IDs da conversa já carregada dispensam uma consulta adicional.
+              if (obterCacheTimeline(conversationId)?.items.some(item =>
+                item.tipo_evento === 'MENSAGEM' && item.id === mensagemId)) {
+                midiasPendentesRef.current.add(mensagemId)
+                agendarAtualizacaoRecentes()
+                return
+              }
+
               /**
                * whatsapp_midias não possui
                * conversa_id. Confirmamos primeiro
@@ -1137,9 +988,8 @@ const agendarAtualizacaoRecentes =
                 return
               }
 
-              await resolverMidiaDaMensagem(
-                mensagemId
-              )
+              midiasPendentesRef.current.add(mensagemId)
+              agendarAtualizacaoRecentes()
             }
           )
 
@@ -1169,6 +1019,7 @@ const agendarAtualizacaoRecentes =
 
     return () => {
       ativo = false
+      midiasPendentesRef.current.clear()
 
       if (
         realtimeRefreshRef.current
@@ -1193,7 +1044,6 @@ const agendarAtualizacaoRecentes =
   }, [
     conversationId,
     agendarAtualizacaoRecentes,
-    resolverMidiaDaMensagem,
     removerMensagem,
   ])
 

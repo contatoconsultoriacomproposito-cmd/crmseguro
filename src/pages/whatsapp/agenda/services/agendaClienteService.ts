@@ -1,3 +1,4 @@
+import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import { supabase } from '../../../../lib/supabaseClient'
 
 export type AgendaClienteTipo =
@@ -59,16 +60,6 @@ type EmpresaRow = {
   cliente_id_legado: string | null
 }
 
-type ClienteLegadoRow = {
-  id: string
-  corretor_id: string | null
-  tipo_cliente: string
-  cpf_cnpj: string | null
-  nome_razao_social: string
-  nome_fantasia: string | null
-  contatos: unknown
-  fase_atendimento: string | null
-}
 
 function somenteNumeros(
   valor: string
@@ -252,49 +243,6 @@ function obterTelefoneEmpresa(
   )
 }
 
-function obterTelefoneLegado(
-  contatos: unknown
-): string | null {
-  if (!Array.isArray(contatos)) {
-    return null
-  }
-
-  const contatoPrincipal =
-    contatos.find(contato => {
-      if (
-        !contato ||
-        typeof contato !== 'object'
-      ) {
-        return false
-      }
-
-      return (
-        'principal' in contato &&
-        contato.principal === true
-      )
-    }) ??
-    contatos[0]
-
-  if (
-    !contatoPrincipal ||
-    typeof contatoPrincipal !== 'object'
-  ) {
-    return null
-  }
-
-  const contato =
-    contatoPrincipal as JsonObject
-
-  return obterString(
-    contato,
-    [
-      'telefone',
-      'celular',
-      'whatsapp',
-      'phone',
-    ]
-  )
-}
 
 function mapPessoa(
   row: PessoaRow
@@ -368,42 +316,6 @@ function mapEmpresa(
   }
 }
 
-function mapClienteLegado(
-  row: ClienteLegadoRow
-): AgendaClienteResultado {
-  return {
-    tipo: 'LEGADO',
-    id: row.id,
-
-    nome:
-      row.nome_razao_social,
-
-    nomeSecundario:
-      row.nome_fantasia,
-
-    documento:
-      row.cpf_cnpj,
-
-    telefone:
-      obterTelefoneLegado(
-        row.contatos
-      ),
-
-    corretorId:
-      row.corretor_id,
-
-    clienteIdLegado:
-      row.id,
-
-    classificacao:
-      row.fase_atendimento,
-
-    origemLabel:
-      row.tipo_cliente === 'PJ'
-        ? 'Cliente PJ legado'
-        : 'Cliente PF legado',
-  }
-}
 
 function normalizarBusca(
   valor: string
@@ -461,38 +373,6 @@ function resultadoContemTermo(
   return false
 }
 
-function removerDuplicidades(
-  resultados:
-    AgendaClienteResultado[]
-) {
-  const crmLegados =
-    new Set<string>()
-
-  resultados.forEach(resultado => {
-    if (
-      resultado.tipo !== 'LEGADO' &&
-      resultado.clienteIdLegado
-    ) {
-      crmLegados.add(
-        resultado.clienteIdLegado
-      )
-    }
-  })
-
-  return resultados.filter(
-    resultado => {
-      if (
-        resultado.tipo !== 'LEGADO'
-      ) {
-        return true
-      }
-
-      return !crmLegados.has(
-        resultado.id
-      )
-    }
-  )
-}
 
 export async function buscarAgendaClientes({
   corretoraId,
@@ -519,7 +399,6 @@ export async function buscarAgendaClientes({
   const [
     pessoasResponse,
     empresasResponse,
-    legadoResponse,
   ] = await Promise.all([
     supabase
       .from('crm_pessoas')
@@ -554,23 +433,6 @@ export async function buscarAgendaClientes({
       )
       .limit(limiteFonte),
 
-    supabase
-      .from('tab_clientes')
-      .select(`
-        id,
-        corretor_id,
-        tipo_cliente,
-        cpf_cnpj,
-        nome_razao_social,
-        nome_fantasia,
-        contatos,
-        fase_atendimento
-      `)
-      .eq(
-        'corretora_id',
-        corretoraId
-      )
-      .limit(limiteFonte),
   ])
 
   if (pessoasResponse.error) {
@@ -587,17 +449,9 @@ export async function buscarAgendaClientes({
     )
   }
 
-  if (legadoResponse.error) {
-    console.error(
-      'Erro ao buscar clientes legados para agenda:',
-      legadoResponse.error
-    )
-  }
-
   if (
     pessoasResponse.error &&
-    empresasResponse.error &&
-    legadoResponse.error
+    empresasResponse.error
   ) {
     throw new Error(
       'Não foi possível pesquisar clientes.'
@@ -638,29 +492,7 @@ export async function buscarAgendaClientes({
         )
       )
 
-  const legados =
-    (
-      legadoResponse.data ??
-      []
-    )
-      .map(row =>
-        mapClienteLegado(
-          row as ClienteLegadoRow
-        )
-      )
-      .filter(resultado =>
-        resultadoContemTermo(
-          resultado,
-          busca
-        )
-      )
-
-  const resultados =
-    removerDuplicidades([
-      ...pessoas,
-      ...empresas,
-      ...legados,
-    ])
+  const resultados = [...pessoas, ...empresas]
 
   resultados.sort(
     (a, b) => {
@@ -804,49 +636,11 @@ export async function buscarAgendaClientePorVinculo({
   }
 
   if (clienteIdLegado) {
-    const {
-      data,
-      error,
-    } = await supabase
-      .from('tab_clientes')
-      .select(`
-        id,
-        corretor_id,
-        tipo_cliente,
-        cpf_cnpj,
-        nome_razao_social,
-        nome_fantasia,
-        contatos,
-        fase_atendimento
-      `)
-      .eq(
-        'corretora_id',
-        corretoraId
-      )
-      .eq(
-        'id',
-        clienteIdLegado
-      )
-      .maybeSingle()
-
-    if (error) {
-      console.error(
-        'Erro ao buscar cliente legado vinculado à agenda:',
-        error
-      )
-
-      throw new Error(
-        'Não foi possível carregar o cliente vinculado.'
-      )
-    }
-
-    if (!data) {
-      return null
-    }
-
-    return mapClienteLegado(
-      data as ClienteLegadoRow
-    )
+    const encontrado = await resolverClienteHistorico(corretoraId, clienteIdLegado)
+    if (!encontrado) return null
+    return encontrado.tipo === 'PF'
+      ? mapPessoa(encontrado.row as PessoaRow)
+      : mapEmpresa(encontrado.row as EmpresaRow)
   }
 
   return null

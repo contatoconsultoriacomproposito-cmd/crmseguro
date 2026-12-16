@@ -1170,8 +1170,17 @@ export function subscribeResumoClientesWhatsApp(
   corretoraId: string,
   onChange: () => void
 ) {
+  let ativo = true
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const agendar = () => {
+    if (!ativo || timer) return
+    timer = setTimeout(() => {
+      timer = null
+      if (ativo) onChange()
+    }, 180)
+  }
   const channel = supabase
-    .channel(`crm-whatsapp-resumo-${corretoraId}`)
+    .channel(`crm-whatsapp-resumo-${corretoraId}-${Math.random().toString(36).slice(2)}`)
     .on(
       'postgres_changes',
       {
@@ -1180,7 +1189,7 @@ export function subscribeResumoClientesWhatsApp(
         table: 'crm_pessoas',
         filter: `corretora_id=eq.${corretoraId}`,
       },
-      () => onChange()
+      agendar
     )
     .on(
       'postgres_changes',
@@ -1190,11 +1199,14 @@ export function subscribeResumoClientesWhatsApp(
         table: 'crm_empresas',
         filter: `corretora_id=eq.${corretoraId}`,
       },
-      () => onChange()
+      agendar
     )
     .subscribe()
 
   return () => {
+    ativo = false
+    if (timer) clearTimeout(timer)
+    timer = null
     void supabase.removeChannel(channel)
   }
 }
