@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type MouseEventHandler } from 'react'
+import { assinarMidia } from '../services/whatsappTimelineService'
 import type { WhatsAppMedia } from '../types/whatsapp'
 import {
   ExternalLink,
@@ -10,84 +11,88 @@ import {
 
 interface MediaMessageProps {
   media: WhatsAppMedia
+  onOpenImage?: (url: string) => void
 }
 
-export default function MediaMessage({
-  media,
-}: MediaMessageProps) {
+export default function MediaMessage({ media, onOpenImage }: MediaMessageProps) {
   return (
     <div className={media.type === 'sticker' ? 'w-36 max-w-full' : 'min-w-[220px] max-w-full'}>
-      <MediaContent media={media} />
+      <MediaContent key={`${media.type}:${media.storagePath || media.url}`} media={media} onOpenImage={onOpenImage} />
     </div>
   )
 }
 
-function MediaContent({
-  media,
-}: {
-  media: WhatsAppMedia
-}) {
-  const url =
-    typeof media.url === 'string'
-      ? media.url.trim()
-      : ''
+function MediaContent({ media, onOpenImage }: MediaMessageProps) {
+  const original = typeof media.url === 'string' ? media.url.trim() : ''
+  const [renovada, setRenovada] = useState<{ url: string; expiresAt: number } | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const tentativaAutomatica = useRef(false)
+  const ativo = useRef(true)
+  const emVoo = useRef(false)
+  const url = renovada?.url || original
+  const expira = renovada?.expiresAt ?? media.urlExpiresAt
+  const vencida = Boolean(media.storagePath && (!expira || expira <= Date.now()))
 
-  if (media.type === 'sticker') {
-    return <StickerMedia key={url} url={url} />
+  useEffect(() => { ativo.current = true; return () => { ativo.current = false } }, [])
+  useEffect(() => {
+    setRenovada(null)
+    setFailed(false)
+    tentativaAutomatica.current = false
+  }, [original, media.urlExpiresAt])
+
+  const renovar = async () => {
+    if (!media.storagePath || emVoo.current) return
+    emVoo.current = true
+    setLoading(true)
+    try {
+      const resultado = await assinarMidia(media.storagePath)
+      if (!ativo.current) return
+      if (resultado) { setRenovada(resultado); setFailed(false) }
+      else setFailed(true)
+    } catch { if (ativo.current) setFailed(true) }
+    finally { emVoo.current = false; if (ativo.current) setLoading(false) }
   }
-
-  if (!url) {
-    return (
-      <MediaLoading
-        type={media.type}
-        name={media.name}
-      />
-    )
+  const erro = () => {
+    if (!media.storagePath || tentativaAutomatica.current) { setFailed(true); return }
+    tentativaAutomatica.current = true
+    setFailed(true)
+    void renovar()
   }
+  // Não faz polling; primeira assinatura normalmente já está em voo na Timeline.
+  useEffect(() => {
+    if (media.storagePath && (!original || !media.urlExpiresAt || media.urlExpiresAt <= Date.now())) {
+      if (!tentativaAutomatica.current) { tentativaAutomatica.current = true; void renovar() }
+    }
+    // A chave do componente isola a identidade do arquivo ao trocar de mensagem.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [original, media.storagePath, media.urlExpiresAt])
 
+  if (loading && (failed || !url || vencida)) return <MediaLoading type={media.type} name={media.name} />
+  if (failed || (vencida && media.storagePath)) {
+    return <div role="status" className="rounded-lg border border-gray-200 bg-white/70 px-3 py-2 text-xs text-gray-600">
+      <p>{media.type === 'audio' ? 'Áudio indisponível para reprodução' : 'Mídia indisponível no momento'}</p>
+      {media.durationSeconds != null && media.type === 'audio' && <p>Duração registrada: {media.durationSeconds}s</p>}
+      {media.storagePath && <button type="button" className="mt-1 font-medium text-green-700 underline" disabled={loading} onClick={() => { void renovar() }}>Tentar novamente</button>}
+    </div>
+  }
+  if (media.type === 'sticker') return <StickerMedia key={url} url={url} onError={erro} />
+  if (!url) return <MediaLoading type={media.type} name={media.name} />
   if (media.type === 'image') {
-    return (
-      <div className="overflow-hidden rounded-lg">
-        <img
-          src={url}
-          alt={media.name || 'Imagem'}
-          className="max-h-80 max-w-full object-cover"
-        />
-      </div>
-    )
+    const imagem = <img src={url} onError={erro} alt={media.name || 'Imagem'} className="max-h-80 max-w-full object-cover" />
+    return <div className="overflow-hidden rounded-lg">{onOpenImage ? <button type="button" onClick={() => {
+      if (media.storagePath && expira && expira <= Date.now()) { void renovar(); return }
+      onOpenImage(url)
+    }} className="block w-full cursor-zoom-in" title="Clique para ampliar">{imagem}</button> : imagem}</div>
   }
-
-  if (media.type === 'video') {
-    return (
-      <video
-        src={url}
-        controls
-        className="max-h-80 max-w-full rounded-lg"
-      />
-    )
-  }
-
-  if (media.type === 'audio') {
-    return (
-      <div className="min-w-[260px] py-1">
-        <audio
-          src={url}
-          controls
-          className="w-full max-w-full"
-        />
-      </div>
-    )
-  }
-
-  return (
-    <DocumentMedia
-      media={media}
-      url={url}
-    />
-  )
+  if (media.type === 'video') return <video key={url} src={url} controls preload="metadata" onError={erro} className="max-h-80 max-w-full rounded-lg" />
+  if (media.type === 'audio') return <div className="min-w-[260px] py-1"><audio key={url} src={url} controls preload="metadata" onError={erro} className="w-full max-w-full" /></div>
+  return <DocumentMedia media={media} url={url} onClick={event => {
+    if (media.storagePath && expira && expira <= Date.now()) { event.preventDefault(); void renovar() }
+  }} />
 }
 
-function StickerMedia({ url }: { url: string }) {
+function StickerMedia({ url, onError }: { url: string; onError: () => void }) {
   const [failed, setFailed] = useState(false)
   if (!url || failed) {
     return (
@@ -97,7 +102,7 @@ function StickerMedia({ url }: { url: string }) {
       </div>
     )
   }
-  return <img src={url} alt="Figurinha" onError={() => setFailed(true)} className="mx-auto h-36 w-36 max-w-full object-contain" />
+  return <img src={url} alt="Figurinha" onError={() => { setFailed(true); onError() }} className="mx-auto h-36 w-36 max-w-full object-contain" />
 }
 
 function MediaLoading({
@@ -149,13 +154,16 @@ function MediaLoading({
 function DocumentMedia({
   media,
   url,
+  onClick,
 }: {
   media: WhatsAppMedia
   url: string
+  onClick: MouseEventHandler<HTMLAnchorElement>
 }) {
   return (
     <a
       href={url}
+      onClick={onClick}
       target="_blank"
       rel="noopener noreferrer"
       className="group/document flex min-w-[260px] items-center gap-3 rounded-lg border border-gray-200 bg-white/70 px-3 py-3 transition hover:bg-white"

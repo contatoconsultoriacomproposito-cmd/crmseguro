@@ -16,20 +16,6 @@ import type { SendProgress, WithSendProgress, WithMessageProgress, WithStoredDoc
 
 const OPTIMISTIC_ID_PREFIX = 'optimistic-'
 
-function getMediaUrl(
-  message: WhatsAppMessage
-): string {
-  const msg = message as any
-
-  return (
-    message.media?.url ||
-    msg.mediaUrl ||
-    msg.media_url ||
-    msg.url ||
-    ''
-  )
-}
-
 function deduplicateMessages(
   msgs: WhatsAppMessage[]
 ): WhatsAppMessage[] {
@@ -57,67 +43,6 @@ function deduplicateMessages(
     ) {
       continue
     }
-
-    const currentMediaUrl =
-      getMediaUrl(msg)
-
-    const isDuplicateMedia =
-      currentMediaUrl &&
-      result.some(previousMessage => {
-        const previous =
-          previousMessage as any
-
-        const previousFromMe =
-          previous.fromMe ??
-          previous.from_me ??
-          previous.isOutgoing
-
-        const currentFromMe =
-          current.fromMe ??
-          current.from_me ??
-          current.isOutgoing
-
-        if (
-          previousFromMe !== undefined &&
-          currentFromMe !== undefined &&
-          previousFromMe !== currentFromMe
-        ) {
-          return false
-        }
-
-        const previousMediaUrl =
-          getMediaUrl(previousMessage)
-
-        if (
-          !previousMediaUrl ||
-          previousMediaUrl !==
-            currentMediaUrl
-        ) {
-          return false
-        }
-
-        const previousTime =
-          new Date(
-            previousMessage.timestamp ||
-              previous.created_at ||
-              Date.now()
-          ).getTime()
-
-        const currentTime =
-          new Date(
-            msg.timestamp ||
-              current.created_at ||
-              Date.now()
-          ).getTime()
-
-        return (
-          Math.abs(
-            previousTime - currentTime
-          ) < 5000
-        )
-      })
-
-    if (isDuplicateMedia) continue
 
     seenIds.add(msg.id)
 
@@ -434,9 +359,15 @@ export function useMessages(
           revokeObjectUrl(optimisticMessage.id)
           throw currentError
         }
-        const failedMessage: WhatsAppMessage = {
+        const ultima = optimisticMessagesRef.current.get(optimisticMessage.id) as (WhatsAppMessage & WithMessageProgress) | undefined
+        const persistida = ultima?.sendProgress?.stage === 'persisted'
+        const failedMessage: WhatsAppMessage & WithMessageProgress = {
           ...optimisticMessage,
-          status: 'failed',
+          ...(ultima || {}),
+          status: persistida ? 'pending' : 'failed',
+        }
+        if (persistida) {
+          currentError.message = 'Mensagem registrada, mas a sincronização local não terminou. Verifique a conversa e não reenvie automaticamente.'
         }
         // Falhas de outro chat não alteram o erro ou a timeline visível.
         if (activeConversationIdRef.current !== sendConversationId) {

@@ -61,6 +61,9 @@ export interface WhatsAppAttendant {
 
 export interface WhatsAppMedia {
   url: string
+  storagePath?: string
+  urlExpiresAt?: number
+  durationSeconds?: number
   type: MessageType
   name?: string
   size?: number

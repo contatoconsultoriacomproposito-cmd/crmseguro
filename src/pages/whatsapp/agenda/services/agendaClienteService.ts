@@ -1,6 +1,7 @@
 import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import { supabase } from '../../../../lib/supabaseClient'
 
+
 export type AgendaClienteTipo =
   | 'PESSOA'
   | 'EMPRESA'

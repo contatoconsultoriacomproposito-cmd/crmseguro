@@ -360,14 +360,13 @@ export class DApiTransport
       )
     }
 
-    const providerMessageId = data.type === 'sticker'
+    const commandId = extractDapiCommandId(response)
+    // A Edge é a fonte de verdade para envios persistidos. Não transformar
+    // o id genérico do envelope assíncrono em id de mensagem.
+    const candidato = response.crmPersisted === true || commandId || data.type === 'sticker'
       ? stringValue(response.providerMessageId)
       : extractDapiMediaMessageId(response)
-
-    const commandId =
-      extractDapiCommandId(
-        response
-      )
+    const providerMessageId = candidato && candidato !== commandId ? candidato : undefined
 
     /*
      * IMPORTANTE:

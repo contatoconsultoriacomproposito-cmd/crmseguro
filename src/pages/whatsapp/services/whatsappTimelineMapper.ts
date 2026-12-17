@@ -40,6 +40,9 @@ function mapearMidia(
         ? midia.url
         : '',
     type: midia.type,
+    storagePath: midia.storage_path || undefined,
+    urlExpiresAt: midia.url_expires_at ?? undefined,
+    durationSeconds: midia.duration_seconds ?? undefined,
     name:
       midia.name || undefined,
     size:

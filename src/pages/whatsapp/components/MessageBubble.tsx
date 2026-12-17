@@ -115,7 +115,7 @@ export default function MessageBubble({
     const timer = setInterval(atualizar, 1000)
     return () => clearInterval(timer)
   }, [mediaPendente, message.id, message.timestamp])
-  const percentual = progresso?.stage === 'uploading' && progresso.total && progresso.total > 0
+  const percentual = isOptimistic && progresso?.stage === 'uploading' && progresso.total && progresso.total > 0
     ? Math.min(100, Math.max(0, Math.floor(100 * progresso.loaded / progresso.total)))
     : null
   const rotuloProgresso = !isOptimistic
@@ -126,7 +126,9 @@ export default function MessageBubble({
       ? 'Preparando documento no armazenamento…'
       : progresso?.stage === 'submitting'
         ? 'Solicitando envio ao WhatsApp…'
-        : 'Preparando arquivo…' 
+        : progresso?.stage === 'persisted'
+          ? 'Aguardando confirmação do WhatsApp…'
+          : 'Preparando arquivo…' 
 
   const canUseActions =
     actionsEnabled &&
@@ -477,26 +479,8 @@ export default function MessageBubble({
                       <FileText size={24} className="shrink-0 text-gray-500" />
                       <span className="min-w-0 break-all text-sm">{message.media.name || 'Documento'}</span>
                     </div>
-                  ) : message.media.type === 'image' &&
-                  message.media.url ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setImagemAmpliada(
-                          message.media!.url!
-                        )
-                      }
-                      className="block w-full cursor-zoom-in"
-                      title="Clique para ampliar"
-                    >
-                      <MediaMessage
-                        media={message.media}
-                      />
-                    </button>
                   ) : (
-                    <MediaMessage
-                      media={message.media}
-                    />
+                    <MediaMessage media={message.media} onOpenImage={setImagemAmpliada} />
                   )}
 
 
@@ -529,17 +513,13 @@ export default function MessageBubble({
                   <span>{rotuloProgresso}</span>
                   {percentual !== null && isOptimistic && <span>{percentual}%</span>}
                 </div>
-                <div role="progressbar" aria-label={rotuloProgresso}
-                  aria-valuenow={isOptimistic ? percentual ?? undefined : undefined}
-                  aria-valuemin={0} aria-valuemax={100}
-                  className="h-1.5 overflow-hidden rounded-full bg-green-200">
-                  {isOptimistic && percentual !== null ? (
+                {isOptimistic && progresso?.stage === 'uploading' && percentual !== null && (
+                  <div role="progressbar" aria-label="Transferência para o armazenamento" aria-valuenow={percentual}
+                    aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-green-200">
                     <div className="h-full rounded-full bg-green-600 transition-[width] duration-150" style={{ width: `${percentual}%` }} />
-                  ) : (
-                    <div className="h-full w-1/3 rounded-full bg-green-600 animate-pulse motion-reduce:animate-none" />
-                  )}
-                </div>
-                {tempoEspera >= 30 && (
+                  </div>
+                )}
+                {tempoEspera >= 30 && (!isOptimistic || progresso?.stage === 'submitting') && (
                   <p className="text-[10px] text-gray-600">{tempoEspera}s decorridos · A confirmação pode demorar. Evite reenviar.</p>
                 )}
               </div>

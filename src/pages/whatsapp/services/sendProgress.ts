@@ -4,6 +4,7 @@ export type SendProgress =
   | { stage: 'uploading'; loaded: number; total: number | null }
   | { stage: 'copying' }
   | { stage: 'submitting' }
+  | { stage: 'persisted'; messageId: string }
 
 export type WithSendProgress = {
   onSendProgress?: (progress: SendProgress) => void

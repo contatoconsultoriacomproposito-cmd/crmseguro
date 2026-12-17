@@ -38,110 +38,77 @@ interface B2ReadBatchResponse {
   error?: string
 }
 
-export async function resolverUrlsMidias(
-  items: WhatsAppTimelineItem[]
-): Promise<WhatsAppTimelineItem[]> {
-  const storagePaths = [
-    ...new Set(
-      items
-        .filter(
-          item =>
-            item.tipo_evento === 'MENSAGEM'
-        )
-        .map(item =>
-          item.dados?.midia?.storage_path?.trim()
-        )
-        .filter(
-          (path): path is string =>
-            Boolean(path)
-        )
-    ),
-  ]
+// Cada assinatura tem validade própria; o TTL da conversa não a renova.
+export function validadeUrlMidia(url: string): number {
+  try {
+    const parsed = new URL(url)
+    const stamp = parsed.searchParams.get('X-Amz-Date')
+    const seconds = Number(parsed.searchParams.get('X-Amz-Expires'))
+    if (stamp && /^\d{8}T\d{6}Z$/.test(stamp) && Number.isFinite(seconds) && seconds > 0) {
+      const start = Date.parse(`${stamp.slice(0,4)}-${stamp.slice(4,6)}-${stamp.slice(6,8)}T${stamp.slice(9,11)}:${stamp.slice(11,13)}:${stamp.slice(13,15)}Z`)
+      if (Number.isFinite(start)) return start + seconds * 1000 - 60_000
+    }
+  } catch { /* URL não AWS: margem conservadora. */ }
+  return Date.now() + 45 * 60_000
+}
 
-  if (!storagePaths.length) {
-    return items
-  }
+export function urlMidiaValida(midia: any): boolean {
+  if (!midia?.url) return false
+  return !midia.storage_path || (typeof midia.url_expires_at === 'number' && midia.url_expires_at > Date.now())
+}
 
-  const { data, error } =
-    await supabase.functions.invoke(
-      'b2-media',
-      {
-        body: {
-          action: 'create-read-batch',
-          storagePaths,
-        },
+type Assinatura = { url: string; expiresAt: number }
+// Compartilha somente requisições em voo, sem criar um segundo cache de longa duração.
+// Os pedidos feitos por vários players no mesmo frame são agrupados.
+const emVoo = new Map<string, Promise<Assinatura | null>>()
+const pendentes = new Map<string, (value: Assinatura | null) => void>()
+let timer: ReturnType<typeof setTimeout> | null = null
+async function processarAssinaturas() {
+  timer = null
+  const lote = [...pendentes.entries()]
+  pendentes.clear()
+  for (let i = 0; i < lote.length; i += 20) {
+    const parte = lote.slice(i, i + 20)
+    const urls = new Map<string, string>()
+    try {
+      const { data, error } = await supabase.functions.invoke('b2-media', {
+        body: { action: 'create-read-batch', storagePaths: parte.map(([path]) => path) },
+      })
+      const resposta = data as B2ReadBatchResponse | null
+      if (!error && resposta && resposta.success !== false && !resposta.error) {
+        for (const file of resposta.files || []) if (file.storagePath && file.readUrl) urls.set(file.storagePath, file.readUrl)
       }
-    )
-
-  if (error) {
-    console.error(
-      '❌ Timeline → erro ao gerar URLs B2:',
-      error
-    )
-
-    return items
-  }
-
-  const response =
-    data as B2ReadBatchResponse | null
-
-  if (
-    !response ||
-    response.success === false ||
-    response.error
-  ) {
-    console.error(
-      '❌ Timeline → B2 não confirmou URLs:',
-      response?.error || 'Resposta inválida.'
-    )
-
-    return items
-  }
-
-  const urls = new Map<string, string>()
-
-  for (const file of response.files || []) {
-    if (
-      file.storagePath &&
-      file.readUrl
-    ) {
-      urls.set(
-        file.storagePath,
-        file.readUrl
-      )
+    } catch { /* Erro de leitura: player permite nova tentativa explícita. */ }
+    for (const [path, resolve] of parte) {
+      const url = urls.get(path)
+      emVoo.delete(path)
+      resolve(url ? { url, expiresAt: validadeUrlMidia(url) } : null)
     }
   }
+}
 
-  return items.map(item => {
-    if (
-      item.tipo_evento !== 'MENSAGEM' ||
-      !item.dados?.midia
-    ) {
-      return item
-    }
+export function assinarMidia(storagePath: string): Promise<Assinatura | null> {
+  if (!storagePath.trim()) return Promise.resolve(null)
+  const existente = emVoo.get(storagePath)
+  if (existente) return existente
+  const promise = new Promise<Assinatura | null>(resolve => pendentes.set(storagePath, resolve))
+  emVoo.set(storagePath, promise)
+  if (timer === null) timer = setTimeout(() => { void processarAssinaturas() }, 20)
+  return promise
+}
 
-    const midia = item.dados.midia
-    const storagePath =
-      midia.storage_path?.trim()
-
-    const url =
-      (storagePath
-        ? urls.get(storagePath)
-        : undefined) ||
-      midia.provider_url ||
-      ''
-
-    return {
-      ...item,
-      dados: {
-        ...item.dados,
-        midia: {
-          ...midia,
-          url,
-        },
-      },
-    }
-  })
+export async function resolverUrlsMidias(items: WhatsAppTimelineItem[]): Promise<WhatsAppTimelineItem[]> {
+  return Promise.all(items.map(async item => {
+    const midia = item.tipo_evento === 'MENSAGEM' ? item.dados?.midia : null
+    if (!midia) return item
+    if (urlMidiaValida(midia)) return item
+    const storagePath = typeof midia.storage_path === 'string' ? midia.storage_path.trim() : ''
+    // Uma mídia catalogada no B2 não deve cair para uma URL antiga da DAPI.
+    const assinatura = storagePath ? await assinarMidia(storagePath) : null
+    const providerUrl = typeof midia.provider_url === 'string' && /^https:\/\//i.test(midia.provider_url) && !/\.enc(?:[?#]|$)/i.test(midia.provider_url) ? midia.provider_url : ''
+    const url = storagePath ? assinatura?.url || '' : providerUrl
+    return { ...item, dados: { ...item.dados, midia: { ...midia, url, url_expires_at: assinatura?.expiresAt } } }
+  }))
 }
 
 export async function buscarTimelineWhatsApp(

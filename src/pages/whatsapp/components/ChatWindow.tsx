@@ -3,6 +3,7 @@ import type { WhatsAppAttendant, WhatsAppConversation, WhatsAppConversationStatu
 import ModalEncaminharMensagem from './ModalEncaminharMensagem';
 import ModalExcluirMensagem from './ModalExcluirMensagem';
 import { useMessages } from '../hooks/useMessages';
+import type { WithMessageProgress } from '../services/sendProgress';
 import { useWhatsApp } from '../hooks/useWhatsApp';
 import { useConversationAutomation } from '../hooks/useConversationAutomation';
 import type { AutomationMachineState } from '../automation/engine/automationMachine';
@@ -741,7 +742,10 @@ const timelineItems =
           )
 
         if (
-          !mensagemLocal?.media?.url
+          !mensagemLocal?.media?.url || !item.message.media ||
+          (item.message.media.storagePath &&
+           (item.message.media.storagePath !== mensagemLocal.media.storagePath ||
+            !mensagemLocal.media.urlExpiresAt || mensagemLocal.media.urlExpiresAt <= Date.now()))
         ) {
           return item
         }
@@ -779,250 +783,9 @@ const timelineItems =
           )
       )
 
-    /*
-     * Mensagens reais outbound já existentes
-     * na timeline.
-     *
-     * Elas são utilizadas para reconciliar
-     * previews optimistic.
-     */
-    const mensagensReaisOutbound =
-      eventosTimelineHidratados
-        .filter(
-          (
-            item
-          ): item is Extract<
-            WhatsAppTimelineRenderable,
-            { kind: 'message' }
-          > =>
-            item.kind ===
-              'message' &&
-            item.message.direction ===
-              'outbound' &&
-            !item.message.id.startsWith(
-              'optimistic-'
-            )
-        )
-        .map(
-          item =>
-            item.message
-        )
-
-    /*
-     * Cada mensagem real substitui no máximo
-     * UMA optimistic.
-     */
-    const optimisticSubstituidas =
-      new Set<string>()
-
-    const otimistas =
-      messages
-        .filter(
-          message =>
-            message.id.startsWith(
-              'optimistic-'
-            ) &&
-            message.direction ===
-              'outbound'
-        )
-        .sort(
-          (a, b) =>
-            new Date(
-              a.timestamp
-            ).getTime() -
-            new Date(
-              b.timestamp
-            ).getTime()
-        )
-
-    const reaisOrdenadas =
-      [
-        ...mensagensReaisOutbound,
-      ].sort(
-        (a, b) =>
-          new Date(
-            a.timestamp
-          ).getTime() -
-          new Date(
-            b.timestamp
-          ).getTime()
-      )
-
-    const optimisticJaAssociadas =
-      new Set<string>()
-
-    for (
-      const mensagemReal
-      of reaisOrdenadas
-    ) {
-      const realTime =
-        new Date(
-          mensagemReal.timestamp
-        ).getTime()
-
-      let melhorOptimistic:
-        | WhatsAppMessage
-        | undefined
-
-      let menorDiferenca =
-        Number.POSITIVE_INFINITY
-
-      for (
-        const optimistic
-        of otimistas
-      ) {
-        if (
-          optimisticJaAssociadas.has(
-            optimistic.id
-          )
-        ) {
-          continue
-        }
-
-        if (
-          optimistic.type !==
-          mensagemReal.type
-        ) {
-          continue
-        }
-
-        const optimisticTime =
-          new Date(
-            optimistic.timestamp
-          ).getTime()
-
-        const diferencaTempo =
-          Math.abs(
-            realTime -
-              optimisticTime
-          )
-
-        /*
-        * Envios de mídia podem demorar bastante
-        * por causa de upload B2 + provider +
-        * persistência/finalização.
-        *
-        * Para texto mantemos uma janela curta.
-        * Para mídia permitimos até 5 minutos.
-        */
-        const limiteReconciliacao =
-        mensagemReal.type === 'text'
-            ? 30000
-            : 5 * 60 * 1000
-
-        if (
-        diferencaTempo >
-        limiteReconciliacao
-        ) {
-        continue
-        }
-
-        /*
-         * TEXTO:
-         * compara o conteúdo.
-         */
-        if (
-          mensagemReal.type ===
-          'text'
-        ) {
-          const textoOptimistic =
-            optimistic.text?.trim() ||
-            ''
-
-          const textoReal =
-            mensagemReal.text?.trim() ||
-            ''
-
-          if (
-            textoOptimistic !==
-            textoReal
-          ) {
-            continue
-          }
-        } else {
-          /*
-           * MÍDIA:
-           *
-           * Não comparamos URL porque:
-           *
-           * optimistic → blob:
-           * real       → URL assinada B2
-           *
-           * Nome e tamanho são características
-           * mais estáveis para reconciliação.
-           */
-          const nomeOptimistic =
-            optimistic.media?.name ||
-            ''
-
-          const nomeReal =
-            mensagemReal.media?.name ||
-            ''
-
-          const tamanhoOptimistic =
-            optimistic.media?.size
-
-          const tamanhoReal =
-            mensagemReal.media?.size
-
-          if (
-            nomeOptimistic &&
-            nomeReal &&
-            nomeOptimistic !==
-              nomeReal
-          ) {
-            continue
-          }
-
-          if (
-            typeof tamanhoOptimistic ===
-              'number' &&
-            typeof tamanhoReal ===
-              'number' &&
-            tamanhoOptimistic !==
-              tamanhoReal
-          ) {
-            continue
-          }
-        }
-
-        if (
-          diferencaTempo <
-          menorDiferenca
-        ) {
-          menorDiferenca =
-            diferencaTempo
-
-          melhorOptimistic =
-            optimistic
-        }
-      }
-
-      if (
-        melhorOptimistic
-      ) {
-        optimisticJaAssociadas.add(
-          melhorOptimistic.id
-        )
-
-        optimisticSubstituidas.add(
-          melhorOptimistic.id
-        )
-      }
-    }
-
-    const ultimoEvento =
-      timeline.items[
-        timeline.items.length - 1
-      ]
-
-    const ultimoEventoMs =
-      ultimoEvento
-        ? new Date(
-            ultimoEvento.evento_em
-          ).getTime()
-        : 0
-
+    // Nunca deduzir identidade pelo nome, tamanho ou horário. O hook de envio
+    // substitui a mensagem temporária pela mensagem definitiva retornada pelo CRM.
+    // Durante a curta janela de persistência podem coexistir preview e registro real.
     const mensagensExtras =
       messages
         .filter(message => {
@@ -1052,27 +815,17 @@ const timelineItems =
               'optimistic-'
             )
           ) {
-            return (
-              !optimisticSubstituidas.has(
-                message.id
-              )
-            )
+            const progresso = (message as WhatsAppMessage & WithMessageProgress).sendProgress
+            return !(progresso?.stage === 'persisted' && idsMensagensTimeline.has(progresso.messageId))
           }
 
           /*
            * Mensagem local definitiva que
            * ainda não apareceu na timeline.
            */
-          if (!ultimoEventoMs) {
-            return false
-          }
-
-          return (
-            new Date(
-              message.timestamp
-            ).getTime() >
-            ultimoEventoMs
-          )
+          // Uma resposta de envio pode ter timestamp anterior ao último evento.
+          // O ID definitivo, não o horário, determina se ela já está na timeline.
+          return true
         })
         .map(message => ({
           kind:

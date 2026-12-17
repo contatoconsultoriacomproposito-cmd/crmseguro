@@ -8,6 +8,7 @@ import {
 import {
   buscarTimelineWhatsApp,
   resolverUrlsMidias,
+  urlMidiaValida,
   type WhatsAppTimelineCursor,
   type WhatsAppTimelineItem,
 } from '../services/whatsappTimelineService'
@@ -49,11 +50,14 @@ const timelineCache =
 
 // IDs definitivos; impedem que consultas/URLs iniciadas antes do DELETE reponham a bolha.
 const mensagensExcluidas = new Set<string>()
+const midiasExcluidas = new Set<string>()
 export function foiMensagemExcluida(id: string): boolean {
   return mensagensExcluidas.has(id)
 }
 function filtrarExcluidas(items: WhatsAppTimelineItem[]) {
-  return items.filter(item => item.tipo_evento !== 'MENSAGEM' || !foiMensagemExcluida(item.id))
+  return items.filter(item => item.tipo_evento !== 'MENSAGEM' || !foiMensagemExcluida(item.id)).map(item =>
+    item.tipo_evento === 'MENSAGEM' && midiasExcluidas.has(item.dados?.midia?.id)
+      ? { ...item, dados: { ...item.dados, midia: null } } : item)
 }
 function registrarExclusao(id: string) {
   mensagensExcluidas.add(id)
@@ -161,6 +165,25 @@ function salvarCacheTimeline(
  * carregadas e evita voltar ao estado "Carregando..."
  * quando o banco envia novamente o mesmo item.
  */
+function mesmaMidia(a: any, b: any): boolean {
+  return Boolean(a && b && a.id === b.id &&
+    (a.storage_path || null) === (b.storage_path || null) &&
+    (a.storage_path || (a.provider_url || null) === (b.provider_url || null)))
+}
+function mesclarMidia(antes: any, depois: any) {
+  if (!depois) return depois
+  if (urlMidiaValida(depois)) return depois
+  if (mesmaMidia(antes, depois) && urlMidiaValida(antes)) {
+    return { ...depois, url: antes.url, url_expires_at: antes.url_expires_at }
+  }
+  return { ...depois, url: undefined, url_expires_at: undefined }
+}
+const ordemStatus: Record<string, number> = { pending: 0, sent: 1, delivered: 2, read: 3 }
+function statusAtual(antes: any, depois: any) {
+  return antes?.direction === 'outbound' && (ordemStatus[antes.status] ?? -1) >= 1 &&
+    (ordemStatus[depois?.status] ?? -1) < ordemStatus[antes.status] ? antes.status : depois?.status
+}
+
 function mesclarPreservandoAtual(
   current: WhatsAppTimelineItem[],
   incoming: WhatsAppTimelineItem[]
@@ -205,15 +228,11 @@ function mesclarPreservandoAtual(
            * Preservamos apenas a mídia já
            * resolvida no frontend.
            */
-          midia:
-            dadosAtuais?.midia &&
-            dadosNovos?.midia
-              ? {
-                  ...dadosNovos.midia,
-                  ...dadosAtuais.midia,
-                }
-              : dadosNovos?.midia ??
-                dadosAtuais?.midia,
+          status: statusAtual(dadosAtuais, dadosNovos),
+          ...(itemNovo.tipo_evento === 'MENSAGEM' ? { provider_message_id: dadosNovos.provider_message_id || dadosAtuais.provider_message_id } : {}),
+          midia: Object.prototype.hasOwnProperty.call(dadosNovos, 'midia')
+            ? mesclarMidia(dadosAtuais?.midia, dadosNovos?.midia)
+            : dadosAtuais?.midia,
         },
       }
     })
@@ -234,15 +253,13 @@ function mesclarResolvidos(
   resolved: WhatsAppTimelineItem[]
 ): WhatsAppTimelineItem[] {
   const atualPorChave = new Map(current.map(item => [item.cursor_chave, item]))
-  const atualizados = resolved.map(item => {
+  const atualizados = resolved.flatMap(item => {
     const atual = atualPorChave.get(item.cursor_chave)
-    if (!atual || item.tipo_evento !== 'MENSAGEM') return item
+    if (!atual || item.tipo_evento !== 'MENSAGEM') return []
     const antes = atual.dados as any
     const depois = item.dados as any
-    // A assinatura pode terminar depois de um webhook de entrega/leitura.
-    // Só a mídia resolvida deve vencer, não o status antigo.
-    return { ...atual, dados: { ...antes, midia: depois?.midia
-      ? { ...antes?.midia, ...depois.midia } : antes?.midia } }
+    if (!mesmaMidia(antes?.midia, depois?.midia) || !urlMidiaValida(depois?.midia)) return []
+    return [{ ...atual, dados: { ...antes, midia: { ...antes.midia, url: depois.midia.url, url_expires_at: depois.midia.url_expires_at } } }]
   })
   return normalizarTimeline([...current, ...atualizados])
 }
@@ -417,14 +434,6 @@ export function useWhatsAppTimeline(
           conversationId
         )?.items ?? cached.items
 
-      const chavesAntes =
-        new Set(
-          snapshotAtual.map(
-            item =>
-              item.cursor_chave
-          )
-        )
-
       /*
        * Banco vence para status/textos/reação,
        * mas preservamos mídia já resolvida.
@@ -458,14 +467,9 @@ export function useWhatsAppTimeline(
        * Descobrimos somente quais eventos
        * realmente não existiam antes.
        */
-      const itensNovos =
-        pagina.items.filter(
-          item =>
-            (item.tipo_evento !== 'MENSAGEM' || !ausentes.has(item.id)) &&
-            (!chavesAntes.has(item.cursor_chave) ||
-              (item.tipo_evento === 'MENSAGEM' && Boolean((item.dados as any)?.midia) &&
-               !((snapshotAtual.find(anterior => anterior.cursor_chave === item.cursor_chave)?.dados as any)?.midia?.url)))
-        )
+      const chavesRecentes = new Set(pagina.items.map(item => item.cursor_chave))
+      const itensNovos = merged.filter(item => chavesRecentes.has(item.cursor_chave) &&
+        item.tipo_evento === 'MENSAGEM' && Boolean(item.dados?.midia) && !urlMidiaValida(item.dados.midia))
 
       if (
         itensNovos.length === 0
@@ -782,16 +786,13 @@ export function useWhatsAppTimeline(
         const pagina = await buscarTimelineWhatsApp(conversationId, null, PAGE_SIZE)
         if (!atual()) return
         const snapshot = obterCacheTimeline(conversationId)?.items ?? []
-        const anteriores = new Map(snapshot.map(item => [item.cursor_chave, item]))
+        const chavesRecentes = new Set(pagina.items.map(item => item.cursor_chave))
         const merged = mesclarPreservandoAtual(snapshot, pagina.items)
         salvarCacheTimeline(conversationId, merged, hasMoreRef.current, cursorRef.current)
         setItems(current => atual() ? mesclarPreservandoAtual(current, pagina.items) : current)
-        const resolver = pagina.items.filter(item => {
-          const anterior = anteriores.get(item.cursor_chave)
-          return !anterior || (item.tipo_evento === 'MENSAGEM' &&
-            Boolean((item.dados as any)?.midia) &&
-            (midias.has(item.id) || !(anterior.dados as any)?.midia?.url))
-        })
+        const resolver = merged.filter(item => item.tipo_evento === 'MENSAGEM' &&
+          Boolean(item.dados?.midia) && (chavesRecentes.has(item.cursor_chave) || midias.has(item.id)) &&
+          !urlMidiaValida(item.dados.midia))
         if (resolver.length) {
           const resolvidos = await resolverUrlsMidias(resolver)
           if (!atual()) return
@@ -911,7 +912,21 @@ export function useWhatsAppTimeline(
                 return
               }
 
-                            agendarAtualizacaoRecentes()
+              if (payload.eventType === 'UPDATE' && typeof payload.new?.id === 'string') {
+                const row = payload.new
+                const patch = (current: WhatsAppTimelineItem[]) => current.map(item =>
+                  item.tipo_evento === 'MENSAGEM' && item.id === row.id ? {
+                    ...item, dados: { ...item.dados,
+                      status: statusAtual(item.dados, row),
+                      provider_message_id: row.provider_message_id || item.dados.provider_message_id,
+                      text: row.text, metadata: row.metadata, sender_name: row.sender_name,
+                    },
+                  } : item)
+                const cached = obterCacheTimeline(conversationId)
+                if (cached) salvarCacheTimeline(conversationId, patch(cached.items), cached.hasMore, cached.cursor)
+                setItems(current => activeConversationRef.current === conversationId ? patch(current) : current)
+              }
+              agendarAtualizacaoRecentes()
             }
           )
 
@@ -925,24 +940,40 @@ export function useWhatsAppTimeline(
           .on(
             'postgres_changes',
             {
-              event: 'INSERT',
+              event: '*',
               schema: 'public',
               table:
                 'whatsapp_midias',
             },
             async payload => {
               if (!ativo || activeConversationRef.current !== conversationId) return
-              const mensagemId =
-                payload.new
-                  ?.mensagem_id
-
-              if (!mensagemId) {
+              const cached = obterCacheTimeline(conversationId)
+              if (payload.eventType === 'DELETE') {
+                const mediaId = payload.old?.id
+                if (typeof mediaId !== 'string' || !cached?.items.some(item => item.dados?.midia?.id === mediaId)) return
+                midiasExcluidas.add(mediaId)
+                const limpar = (current: WhatsAppTimelineItem[]) => current.map(item => item.dados?.midia?.id === mediaId
+                  ? { ...item, dados: { ...item.dados, midia: null } } : item)
+                salvarCacheTimeline(conversationId, limpar(cached.items), cached.hasMore, cached.cursor)
+                setItems(current => activeConversationRef.current === conversationId ? limpar(current) : current)
+                agendarAtualizacaoRecentes()
                 return
               }
-
-              // IDs da conversa já carregada dispensam uma consulta adicional.
-              if (obterCacheTimeline(conversationId)?.items.some(item =>
-                item.tipo_evento === 'MENSAGEM' && item.id === mensagemId)) {
+              if (payload.eventType !== 'INSERT' && payload.eventType !== 'UPDATE') return
+              const mensagemId = payload.new?.mensagem_id
+              if (typeof mensagemId !== 'string' || midiasExcluidas.has(payload.new?.id)) return
+              // Atualização pontual também para itens fora das últimas 20 mensagens.
+              if (cached?.items.some(item => item.tipo_evento === 'MENSAGEM' && item.id === mensagemId)) {
+                const row = payload.new
+                const patch = (current: WhatsAppTimelineItem[]) => current.map(item =>
+                  item.tipo_evento === 'MENSAGEM' && item.id === mensagemId
+                    ? { ...item, dados: { ...item.dados, midia: mesclarMidia(item.dados?.midia, {
+                        id: row.id, type: row.type, name: row.name, size: row.size,
+                        mime_type: row.mime_type, provider_url: row.provider_url,
+                        storage_path: row.storage_path, duration_seconds: row.duration_seconds,
+                      }) } } : item)
+                salvarCacheTimeline(conversationId, patch(cached.items), cached.hasMore, cached.cursor)
+                setItems(current => activeConversationRef.current === conversationId ? patch(current) : current)
                 midiasPendentesRef.current.add(mensagemId)
                 agendarAtualizacaoRecentes()
                 return

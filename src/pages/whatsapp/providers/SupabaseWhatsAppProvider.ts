@@ -1,5 +1,6 @@
 import { supabase } from '../../../lib/supabaseClient'
 import type { WithSendProgress, WithStoredDocument } from '../services/sendProgress'
+import { validadeUrlMidia } from '../services/whatsappTimelineService'
 
 import type {
   SendContactMessageData,
@@ -160,12 +161,13 @@ function mapMidiaToWhatsAppMedia(
 ): WhatsAppMedia | undefined {
   if (!midia) return undefined
 
-  const url = midia.storage_path
-    ? readUrls?.get(midia.storage_path) || midia.provider_url || ''
-    : midia.provider_url || ''
+  const providerUrl = typeof midia.provider_url === 'string' && /^https:\/\//i.test(midia.provider_url) && !/\.enc(?:[?#]|$)/i.test(midia.provider_url) ? midia.provider_url : ''
+  const url = midia.storage_path ? readUrls?.get(midia.storage_path) || '' : providerUrl
 
   return {
     url,
+    storagePath: midia.storage_path || undefined,
+    urlExpiresAt: midia.storage_path && url ? validadeUrlMidia(url) : undefined,
     type: midia.type,
     name: midia.name || undefined,
     size: midia.size || undefined,
@@ -2601,6 +2603,7 @@ async sendContactMessage(
    * PERSISTE MÍDIA
    * ======================================================
    */
+  if (messageType !== 'text') data.onSendProgress?.({ stage: 'persisted', messageId: insertedMessage.id })
   let savedMedia:
     | WhatsAppMedia
     | undefined
