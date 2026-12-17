@@ -6,6 +6,7 @@ export type AgendaClienteTipo =
   | 'PESSOA'
   | 'EMPRESA'
   | 'LEGADO'
+  | 'CONTATO_WHATSAPP'
 
 export interface AgendaClienteResultado {
   tipo: AgendaClienteTipo
@@ -37,6 +38,7 @@ export interface BuscarAgendaClientePorVinculoParams {
   crmPessoaId?: string | null
   crmEmpresaId?: string | null
   clienteIdLegado?: string | null
+  whatsappContatoId?: string | null
 }
 
 type JsonObject =
@@ -540,6 +542,7 @@ export async function buscarAgendaClientePorVinculo({
   crmPessoaId = null,
   crmEmpresaId = null,
   clienteIdLegado = null,
+  whatsappContatoId = null,
 }: BuscarAgendaClientePorVinculoParams): Promise<
   AgendaClienteResultado | null
 > {
@@ -634,6 +637,25 @@ export async function buscarAgendaClientePorVinculo({
     return mapEmpresa(
       data as EmpresaRow
     )
+  }
+
+  if (whatsappContatoId) {
+    const { data, error } = await supabase
+      .from('whatsapp_contatos')
+      .select('id,nome,telefone')
+      .eq('corretora_id', corretoraId)
+      .eq('id', whatsappContatoId)
+      .is('excluido_em', null)
+      .maybeSingle()
+    if (error) throw error
+    if (!data) return null
+    return {
+      tipo: 'CONTATO_WHATSAPP', id: data.id,
+      nome: data.nome || data.telefone || 'Contato WhatsApp',
+      nomeSecundario: null, documento: null, telefone: data.telefone ?? null,
+      corretorId: null, clienteIdLegado: null, classificacao: null,
+      origemLabel: 'Contato WhatsApp',
+    }
   }
 
   if (clienteIdLegado) {

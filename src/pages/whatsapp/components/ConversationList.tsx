@@ -6,6 +6,7 @@ import ConversationItem from './ConversationItem'
 import { useNavigate } from 'react-router-dom'
 import {
   Archive,
+  Cake,
   ArrowLeft,
   MessagesSquare,
   CalendarDays,
@@ -55,6 +56,7 @@ interface ConversationListProps {
   onRetry?: () => void
   agendaRefreshKey?: number
   onSelect: (id: string) => void
+  onStartBirthdayConversation?: (name: string, phone: string) => void
 }
 
 type InboxFilter =
@@ -62,6 +64,38 @@ type InboxFilter =
   | 'mine'
   | 'unassigned'
   | 'closed_inactive'
+const INBOX_FILTER_OPTIONS: { value: InboxFilter; label: string }[] = [
+  { value: 'all', label: 'Todas' },
+  { value: 'mine', label: 'Minhas' },
+  { value: 'unassigned', label: 'Sem dono' },
+  { value: 'closed_inactive', label: 'Encerradas' },
+]
+
+// Todas representa as abertas; Encerradas pode ser combinada com qualquer grupo.
+function toggleInboxFilter(current: InboxFilter[], value: InboxFilter): InboxFilter[] {
+  if (current.includes(value)) {
+    const next = current.filter(item => item !== value)
+    return next.length ? next : ['all']
+  }
+  if (value === 'all') {
+    return current.includes('closed_inactive') ? ['all', 'closed_inactive'] : ['all']
+  }
+  const next = value === 'closed_inactive' ? current : current.filter(item => item !== 'all')
+  return [...next, value]
+}
+
+function matchesInboxFilter(
+  filters: InboxFilter[],
+  closed: boolean,
+  assignedUserId: string | null | undefined,
+  currentUserId: string | null | undefined,
+): boolean {
+  if (closed) return filters.includes('closed_inactive')
+  return filters.includes('all') ||
+    (filters.includes('mine') && Boolean(currentUserId) && assignedUserId === currentUserId) ||
+    (filters.includes('unassigned') && !assignedUserId)
+}
+
 type RegistrationFilter = 'all' | 'client' | 'non_client'
 type QualificationFilter = 'all' | 'NAO_QUALIFICADO' | 'LEAD'
 type KanbanStageFilter =
@@ -75,6 +109,9 @@ type KanbanStageFilter =
   | 'sinistro'
 type TemperatureFilter = 'all' | 'Frio' | 'Morno' | 'Quente'
 type ResponsibleFilter = 'all' | 'unassigned' | string
+type BirthdayPeriod = 'hoje' | 'sete' | 'mes'
+type BirthdayRow = { cliente_id: string; nome: string; aniversario: string; telefone: string | null; contato_id: string | null }
+
 type ViewMode = 'conversations' | 'commitments'
 type CommitmentFilter = 'all' | 'overdue' | 'today' | 'upcoming'
 
@@ -95,6 +132,7 @@ export default function ConversationList({
   onRetry,
   agendaRefreshKey,
   onSelect,
+  onStartBirthdayConversation,
 }: ConversationListProps) {
   const navigate = useNavigate()
   const { userProfile } = useAuth()
@@ -105,7 +143,34 @@ export default function ConversationList({
     () => new Map()
   )
   const [search, setSearch] = useState('')
-  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all')
+  const [birthdaysOpen, setBirthdaysOpen] = useState(false)
+  const [birthdayPeriod, setBirthdayPeriod] = useState<BirthdayPeriod>('hoje')
+  const [birthdays, setBirthdays] = useState<BirthdayRow[]>([])
+  const [birthdaysLoading, setBirthdaysLoading] = useState(false)
+  const [birthdaysError, setBirthdaysError] = useState(false)
+  const [birthdayRetry, setBirthdayRetry] = useState(0)
+  useEffect(() => {
+    if (!birthdaysOpen || !userProfile?.id) return
+    let active = true
+    setBirthdays([])
+    setBirthdaysLoading(true)
+    setBirthdaysError(false)
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc('crm_whatsapp_aniversariantes_17c', { p_periodo: birthdayPeriod })
+        if (error) throw error
+        if (active) setBirthdays((data ?? []) as BirthdayRow[])
+      } catch {
+        if (active) setBirthdaysError(true)
+      } finally {
+        if (active) setBirthdaysLoading(false)
+      }
+    })()
+    return () => { active = false }
+  }, [birthdaysOpen, birthdayPeriod, birthdayRetry, userProfile?.id, userProfile?.corretora_id])
+  const visibleBirthdays = useMemo(() => birthdays.filter(item => item.nome.toLocaleLowerCase('pt-BR').includes(search.trim().toLocaleLowerCase('pt-BR'))), [birthdays, search])
+
+  const [inboxFilters, setInboxFilters] = useState<InboxFilter[]>(['all'])
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [commitmentFiltersOpen, setCommitmentFiltersOpen] = useState(false)
   const [registrationFilter, setRegistrationFilter] = useState<RegistrationFilter>('all')
@@ -375,13 +440,12 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
         conversation.status === 'encerrada' ||
         conversation.instanceActive === false
 
-      if (inboxFilter === 'closed_inactive') {
-        if (!isClosedOrInactive) {
-          return false
-        }
-      } else if (isClosedOrInactive) {
-        return false
-      }
+      if (!matchesInboxFilter(
+        inboxFilters,
+        isClosedOrInactive,
+        conversation.assignedUserId,
+        userProfile?.id,
+      )) return false
 
       const crmClient =
         crmClientsByContactId.get(conversation.contact.id)
@@ -441,20 +505,6 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
       }
 
       if (
-        inboxFilter === 'mine' &&
-        conversation.assignedUserId !== userProfile?.id
-      ) {
-        return false
-      }
-
-      if (
-        inboxFilter === 'unassigned' &&
-        conversation.assignedUserId
-      ) {
-        return false
-      }
-
-      if (
         responsibleFilter === 'unassigned' &&
         conversation.assignedUserId
       ) {
@@ -493,7 +543,7 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
   }, [
     conversations,
     search,
-    inboxFilter,
+    inboxFilters,
     registrationFilter,
     qualificationFilter,
     kanbanStageFilter,
@@ -664,11 +714,13 @@ const handleCancelarCompromisso = useCallback(async (compromisso: AgendaItem) =>
   }
 
   const changeViewMode = (mode: ViewMode) => {
+    setBirthdaysOpen(false)
     setViewMode(mode)
     setSearch('')
   }
 
   const handleOpenConversation = (conversationId: string) => {
+    setBirthdaysOpen(false)
     setViewMode('conversations')
     setSearch('')
     onSelect(conversationId)
@@ -681,11 +733,11 @@ return (
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-900">
-                {viewMode === 'conversations' ? 'Conversas' : 'Compromissos'}
+                {birthdaysOpen ? 'Aniversariantes' : viewMode === 'conversations' ? 'Conversas' : 'Compromissos'}
               </h2>
 
               <p className="mt-0.5 text-[11px] text-slate-400">
-                {viewMode === 'conversations'
+                {birthdaysOpen ? `${visibleBirthdays.length} aniversariantes` : viewMode === 'conversations'
                   ? filteredConversations.length === 1
                     ? '1 conversa'
                     : `${filteredConversations.length} conversas`
@@ -767,7 +819,7 @@ return (
               type="text"
               value={search}
               onChange={event => setSearch(event.target.value)}
-              placeholder={viewMode === 'conversations' ? 'Pesquisar conversa...' : 'Pesquisar compromisso...'}
+              placeholder={birthdaysOpen ? 'Pesquisar aniversariante...' : viewMode === 'conversations' ? 'Pesquisar conversa...' : 'Pesquisar compromisso...'}
               className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-9 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-300 focus:bg-white focus:ring-2 focus:ring-blue-50"
             />
 
@@ -786,38 +838,47 @@ return (
 
         {viewMode === 'conversations' ? (
           <>
-            <div className="grid grid-cols-4 px-2">
-              <InboxTab
-                active={inboxFilter === 'all'}
-                icon={<Inbox size={13} />}
-                label="Todas"
-                onClick={() => setInboxFilter('all')}
-              />
-
-              <InboxTab
-                active={inboxFilter === 'mine'}
-                icon={<UserRound size={13} />}
-                label="Minhas"
-                onClick={() => setInboxFilter('mine')}
-              />
-
-              <InboxTab
-                active={inboxFilter === 'unassigned'}
-                icon={<UsersRound size={13} />}
-                label="Sem dono"
-                onClick={() => setInboxFilter('unassigned')}
-              />
-
-              <InboxTab
-                active={inboxFilter === 'closed_inactive'}
-                icon={<Archive size={13} />}
-                label="Encerradas"
-                title="Encerradas / Inativas"
-                onClick={() => setInboxFilter('closed_inactive')}
-              />
+            <div className="flex items-start gap-2 px-3 pb-3">
+              <details className="group min-w-0 flex-1 rounded-lg border border-slate-200 bg-white">
+                <summary
+                  className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-2.5 py-2 text-xs font-medium text-slate-700 [&::-webkit-details-marker]:hidden"
+                  title="Selecionar grupos de conversas"
+                >
+                  <Filter size={14} className="shrink-0 text-slate-500" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {INBOX_FILTER_OPTIONS.filter(option => inboxFilters.includes(option.value)).map(option => option.label).join(' + ')}
+                  </span>
+                  <ChevronDown size={14} className="shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+                </summary>
+                <fieldset className="space-y-1 border-t border-slate-100 p-2">
+                  <legend className="sr-only">Grupos de conversas</legend>
+                  {INBOX_FILTER_OPTIONS.map(option => (
+                    <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs text-slate-700 hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={inboxFilters.includes(option.value)}
+                        onChange={() => setInboxFilters(current => toggleInboxFilter(current, option.value))}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
+                      />
+                      {option.value === 'all' ? <Inbox size={14} /> : option.value === 'mine' ? <UserRound size={14} /> : option.value === 'unassigned' ? <UsersRound size={14} /> : <Archive size={14} />}
+                      <span>{option.label}</span>
+                    </label>
+                  ))}
+                  <p className="px-2 pb-1 text-[10px] text-slate-400">Todas inclui as abertas. Combine com Encerradas para ver também as inativas.</p>
+                </fieldset>
+              </details>
+              <button type="button" aria-pressed={birthdaysOpen}
+                onClick={() => { setBirthdaysOpen(current => !current); setSearch('') }}
+                className={`flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${birthdaysOpen ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                <Cake size={15} /> Aniversariantes
+              </button>
             </div>
+            {birthdaysOpen && <div className="flex gap-1 px-3 pb-3">
+              {([{value:'hoje',label:'Hoje'},{value:'sete',label:'7 dias'},{value:'mes',label:'Mês'}] as const).map(period => <button key={period.value} type="button" aria-pressed={birthdayPeriod === period.value} onClick={() => setBirthdayPeriod(period.value)} className={`flex-1 rounded-md border px-2 py-2 text-xs ${birthdayPeriod === period.value ? 'border-blue-200 bg-blue-50 font-semibold text-blue-700' : 'border-slate-200 text-slate-600'}`}>{period.label}</button>)}
+            </div>}
 
-            {filtersOpen && (
+
+            {!birthdaysOpen && filtersOpen && (
               <AdvancedFilters
                 registration={registrationFilter}
                 qualification={qualificationFilter}
@@ -836,7 +897,7 @@ return (
               />
             )}
 
-            {hasAdvancedFilters && !filtersOpen && (
+            {!birthdaysOpen && hasAdvancedFilters && !filtersOpen && (
               <div className="flex items-center gap-1.5 border-t border-slate-100 px-3 py-2">
                 <Filter size={11} className="shrink-0 text-blue-500" />
 
@@ -925,7 +986,25 @@ return (
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {viewMode === 'conversations' ? (
+        {birthdaysOpen ? (
+          birthdaysLoading ? <p className="p-4 text-xs text-slate-500">Carregando aniversariantes...</p> :
+          birthdaysError ? <div role="alert" className="space-y-2 p-4 text-xs text-slate-600"><p>Não foi possível consultar os aniversariantes.</p><button type="button" className="text-blue-600" onClick={() => setBirthdayRetry(n => n + 1)}>Tentar novamente</button></div> :
+          visibleBirthdays.length === 0 ? <p className="p-4 text-xs text-slate-500">Nenhum aniversariante encontrado neste período.</p> :
+          visibleBirthdays.map(item => {
+            const matches = conversations.filter(c => c.contact.clienteId === item.cliente_id && c.contact.clienteTipo === 'PESSOA' || Boolean(item.contato_id && c.contact.id === item.contato_id))
+            const existing = matches.find(c => c.status !== 'encerrada' && c.instanceActive !== false && c.instanceId) ?? matches[0]
+            const phone = item.telefone ?? existing?.contact.phone
+            const canOpen = Boolean(existing || (phone && onStartBirthdayConversation))
+            const hoje = new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+            return <button key={item.cliente_id} type="button" disabled={!canOpen}
+              onClick={() => { if (existing) handleOpenConversation(existing.id); else if (phone) onStartBirthdayConversation?.(item.nome, phone) }}
+              className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-left hover:bg-blue-50 disabled:cursor-default disabled:hover:bg-white">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600"><Cake size={18}/></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-slate-800">{item.nome}</span><span className="block text-[11px] text-slate-500">{existing ? 'Abrir conversa' : phone && onStartBirthdayConversation ? 'Iniciar conversa' : 'Sem conversa disponível'}</span></span>
+              <span className="shrink-0 text-xs font-semibold text-blue-600">{item.aniversario === hoje ? 'Hoje · ' : ''}{item.aniversario.slice(8,10)}/{item.aniversario.slice(5,7)}</span>
+            </button>
+          })
+        ) : viewMode === 'conversations' ? (
           loading && conversations.length === 0 ? (
             <ConversationListLoading />
           ) : error && conversations.length === 0 ? (
@@ -1058,45 +1137,6 @@ return (
     />
   </>
 )
-}
-
-function InboxTab({
-  active,
-  icon,
-  label,
-  title,
-  onClick,
-}: {
-  active: boolean
-  icon: React.ReactNode
-  label: string
-  title?: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      title={title || label}
-      onClick={onClick}
-      className={`relative flex min-w-0 items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-medium transition ${
-        active
-          ? 'text-blue-600'
-          : 'text-slate-400 hover:text-slate-700'
-      }`}
-    >
-      <span className="shrink-0">
-        {icon}
-      </span>
-
-      <span className="truncate">
-        {label}
-      </span>
-
-      {active && (
-        <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-blue-500" />
-      )}
-    </button>
-  )
 }
 
 function CommitmentTabs({

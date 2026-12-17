@@ -399,6 +399,9 @@ function obterVinculo(
     }
   }
 
+  if (compromisso.whatsappContatoId) {
+    return { tipo: 'CONTATO_WHATSAPP', label: 'Contato WhatsApp', id: compromisso.whatsappContatoId, Icone: Users }
+  }
   return null
 }
 
@@ -639,7 +642,8 @@ const [
 
   const possuiVinculo =
     compromisso.crmPessoaId ||
-    compromisso.crmEmpresaId
+    compromisso.crmEmpresaId ||
+    compromisso.whatsappContatoId
     
 
   if (!possuiVinculo) {
@@ -668,6 +672,7 @@ const [
 
             crmEmpresaId:
               compromisso.crmEmpresaId,
+            whatsappContatoId: compromisso.whatsappContatoId,
 
            
           })
@@ -1130,7 +1135,7 @@ const [
                   </h3>
 
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Pessoa ou empresa vinculada a este compromisso.
+                    Pessoa, empresa ou contato vinculado a este compromisso.
                   </p>
                 </div>
 

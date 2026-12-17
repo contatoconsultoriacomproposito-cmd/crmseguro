@@ -154,10 +154,15 @@ export default function ClienteAgendaTab({
             ? 'crm_pessoa_id'
             : 'crm_empresa_id'
 
-        const {
-          data,
-          error,
-        } = await supabase
+        const { data: contatos, error: erroContatos } = await supabase.rpc(
+          'crm_agenda_contatos_historico_17d', {
+            p_tipo: cliente.tipo,
+            p_cliente_id: cliente.id,
+          }
+        )
+        if (erroContatos) throw erroContatos
+        const ids = (contatos ?? []).map((item: { contato_id: string }) => item.contato_id)
+        const consulta = supabase
           .from('crm_agenda')
           .select(`
             id,
@@ -171,10 +176,9 @@ export default function ClienteAgendaTab({
             status,
             prioridade
           `)
-          .eq(
-            coluna,
-            cliente.id
-          )
+        const { data, error } = await (ids.length
+          ? consulta.or(`${coluna}.eq.${cliente.id},and(crm_pessoa_id.is.null,crm_empresa_id.is.null,whatsapp_contato_id.in.(${ids.join(',')}))`)
+          : consulta.eq(coluna, cliente.id))
           .order(
             'inicio_em',
             {

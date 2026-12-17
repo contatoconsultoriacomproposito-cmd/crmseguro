@@ -28,6 +28,7 @@ type AgendaRow = {
   cancelado_em: string | null
   crm_pessoa_id: string | null
   crm_empresa_id: string | null
+  whatsapp_contato_id: string | null
   tipo_origem: AgendaTipoOrigem
   origem_id: string | null
   recorrente: boolean
@@ -70,6 +71,7 @@ export interface CriarCompromissoPayload {
   prioridade?: AgendaPrioridade
   crmPessoaId?: string | null
   crmEmpresaId?: string | null
+  whatsappContatoId?: string | null
   tipoOrigem?: AgendaTipoOrigem
   origemId?: string | null
   recorrente?: boolean
@@ -189,6 +191,7 @@ function mapAgendaRow(row: AgendaRow): AgendaItem {
     canceladoEm: row.cancelado_em,
     crmPessoaId: row.crm_pessoa_id,
     crmEmpresaId: row.crm_empresa_id,
+    whatsappContatoId: row.whatsapp_contato_id,
     tipoOrigem: row.tipo_origem,
     origemId: row.origem_id,
     recorrente: row.recorrente,
@@ -233,6 +236,7 @@ function buildInsertPayload(
       payload.crmPessoaId ?? null,
     crm_empresa_id:
       payload.crmEmpresaId ?? null,
+    whatsapp_contato_id: payload.whatsappContatoId ?? null,
     tipo_origem:
       payload.tipoOrigem ?? 'MANUAL',
     origem_id:

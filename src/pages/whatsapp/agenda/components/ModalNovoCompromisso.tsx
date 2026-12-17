@@ -777,7 +777,7 @@ export default function ModalNovoCompromisso({
             <div className="mb-3">
                 <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-800">
-                    Cliente relacionado
+                    {vinculoCliente?.tipo === 'CONTATO_WHATSAPP' ? 'Contato relacionado' : 'Cliente relacionado'}
                 </h3>
 
                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -786,8 +786,9 @@ export default function ModalNovoCompromisso({
                 </div>
 
                 <p className="mt-1 text-xs text-slate-500">
-                Vincule estes compromissos a uma pessoa,
-                empresa ou cliente já existente no CRM.
+                {vinculoCliente?.tipo === 'CONTATO_WHATSAPP'
+                  ? 'Agende um retorno sem cadastrar ou qualificar este contato.'
+                  : 'Vincule estes compromissos a uma pessoa, empresa ou cliente já existente no CRM.'}
                 </p>
             </div>
 

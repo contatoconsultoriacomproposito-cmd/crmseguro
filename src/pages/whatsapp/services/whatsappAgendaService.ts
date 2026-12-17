@@ -56,6 +56,7 @@ interface AgendaRow {
   prioridade: string
   crm_pessoa_id: string | null
   crm_empresa_id: string | null
+  whatsapp_contato_id: string | null
   tipo_origem: string
   origem_id: string | null
 }
@@ -365,6 +366,7 @@ export async function buscarAgendaWhatsApp(
         prioridade,
         crm_pessoa_id,
         crm_empresa_id,
+        whatsapp_contato_id,
         tipo_origem,
         origem_id
       `)
@@ -450,6 +452,11 @@ export async function buscarAgendaWhatsApp(
         conversationById.get(
           row.origem_id
         )
+    }
+
+    // Vínculo permanente: permite localizar o contato mesmo após troca de conversa.
+    if (!conversation && row.whatsapp_contato_id) {
+      conversation = conversationByContactId.get(row.whatsapp_contato_id)
     }
 
     /*

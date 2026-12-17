@@ -296,10 +296,18 @@ export default function ChatWindow({
     const [loadingAttendants, setLoadingAttendants] = useState(false);
     const [assigningResponsible, setAssigningResponsible] = useState(false);
     const [responsavelId, setResponsavelId] = useState(conversation?.assignedUserId ?? '');
+    const agendaConversationRef = useRef<string | null>(null);
     const [modalAgendaAberto, setModalAgendaAberto,] = useState(false);
     const [clienteAgenda, setClienteAgenda,] = useState<AgendaClienteResultado | null>(null);
     const [carregandoAgenda, setCarregandoAgenda,] = useState(false);
     const [salvandoAgenda, setSalvandoAgenda,] = useState(false);
+    useEffect(() => {
+        if (agendaConversationRef.current !== conversation?.id) {
+            agendaConversationRef.current = null;
+            setModalAgendaAberto(false);
+            setClienteAgenda(null);
+        }
+    }, [conversation?.id]);
     const [alterandoStatusConversa, setAlterandoStatusConversa] = useState(false);
     const [
         acessoInstanciaAtribuida,
@@ -1228,12 +1236,9 @@ const timelineItems =
         setCarregandoAgenda(true);
         try {
             const clienteCrm = await buscarClienteCrmPorContatoWhatsApp(conversation.contact.id);
-            if (!clienteCrm) {
-                toast.error('Este contato ainda não está vinculado a um cliente do CRM.');
-                return;
-            }
+            if (activeConversationIdRef.current !== conversation.id) return;
             let cliente: AgendaClienteResultado | null = null;
-            if (clienteCrm.tipo === 'PF' &&
+            if (clienteCrm?.tipo === 'PF' &&
                 clienteCrm.pessoa) {
                 cliente = {
                     tipo: 'PESSOA',
@@ -1250,7 +1255,7 @@ const timelineItems =
                     origemLabel: 'Pessoa CRM',
                 };
             }
-            if (clienteCrm.tipo === 'PJ' &&
+            if (clienteCrm?.tipo === 'PJ' &&
                 clienteCrm.empresa) {
                 cliente = {
                     tipo: 'EMPRESA',
@@ -1268,9 +1273,16 @@ const timelineItems =
                 };
             }
             if (!cliente) {
-                toast.error('Não foi possível identificar o vínculo deste contato com o CRM.');
-                return;
+                cliente = {
+                    tipo: 'CONTATO_WHATSAPP', id: conversation.contact.id,
+                    nome: conversation.contact.name || conversation.contact.phone || 'Contato WhatsApp',
+                    nomeSecundario: null, documento: null,
+                    telefone: conversation.contact.phone ?? null,
+                    corretorId: null, clienteIdLegado: null, classificacao: null,
+                    origemLabel: 'Contato WhatsApp — sem cadastro CRM',
+                };
             }
+            agendaConversationRef.current = conversation.id;
             setClienteAgenda(cliente);
             setModalAgendaAberto(true);
         }
@@ -1288,6 +1300,10 @@ const timelineItems =
             !corretoraId) {
             return;
         }
+        if (agendaConversationRef.current !== conversation.id ||
+            activeConversationIdRef.current !== conversation.id) {
+            throw new Error('A conversa mudou. Abra o agendamento novamente.');
+        }
         setSalvandoAgenda(true);
         try {
             const { vinculo, compromissos, } = payload;
@@ -1299,7 +1315,9 @@ const timelineItems =
                 criadoPorId: userProfile.id,
                 natureza: compromisso.natureza,
                 categoria: compromisso.categoria,
-                titulo: compromisso.titulo,
+                titulo: vinculo?.tipo === 'CONTATO_WHATSAPP'
+                    ? `${vinculo.nome} — ${compromisso.titulo}`
+                    : compromisso.titulo,
                 descricao: compromisso.descricao,
                 inicioEm: compromisso.inicioEm,
                 fimEm: compromisso.fimEm,
@@ -1317,6 +1335,7 @@ const timelineItems =
                     'LEGADO'
                     ? vinculo.id
                     : null,
+                whatsappContatoId: conversation.contact.id,
                 tipoOrigem: 'WHATSAPP',
                 origemId: conversation.id,
             }));
@@ -2059,7 +2078,7 @@ const timelineItems =
         onClose={() => setModalTransferenciaAberto(false)}
         onConfirmar={confirmarTransferenciaRamal}
     />
-    {corretoraId && (<ModalNovoCompromisso aberto={modalAgendaAberto} corretoraId={corretoraId} clienteInicial={clienteAgenda} bloquearClienteInicial salvando={salvandoAgenda} onClose={() => {
+    {corretoraId && (<ModalNovoCompromisso aberto={modalAgendaAberto && agendaConversationRef.current === conversation?.id} corretoraId={corretoraId} clienteInicial={clienteAgenda} bloquearClienteInicial salvando={salvandoAgenda} onClose={() => {
                 if (salvandoAgenda) {
                     return;
                 }

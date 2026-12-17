@@ -61,6 +61,7 @@ export interface AgendaItem {
 
   crmPessoaId: string | null
   crmEmpresaId: string | null
+  whatsappContatoId?: string | null
 
   tipoOrigem: AgendaTipoOrigem
   origemId: string | null

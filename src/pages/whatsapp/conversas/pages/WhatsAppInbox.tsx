@@ -503,6 +503,10 @@ export default function WhatsAppInbox() {
                 conversations={
                   conversations
                 }
+                onStartBirthdayConversation={podeIniciarConversa ? (name, phone) => {
+                  setNewConversationInitialData({ name, phone })
+                  setNewConversationOpen(true)
+                } : undefined}
                 ramalNotifications={ramalNotifications}
                 selectedId={selectedId}
                 loading={loading}
