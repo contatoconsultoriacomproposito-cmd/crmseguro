@@ -1,7 +1,15 @@
+export type PeriodicidadeRenovacao = 'ANUAL' | 'PERSONALIZADO';
+
+export const ROTULOS_PERIODICIDADE_RENOVACAO: Record<PeriodicidadeRenovacao, string> = {
+  ANUAL: 'Anual',
+  PERSONALIZADO: 'Personalizada',
+};
+
 export interface FiltrosRenovacoes {
   busca?: string;
   corretor_ids?: string[];
   produto_ids?: string[];
+  periodicidades?: PeriodicidadeRenovacao[];
   data_venda_inicio?: string;
   data_venda_fim?: string;
   vigencia_inicio?: string;
@@ -18,6 +26,7 @@ export interface RenovacaoListaItem {
   data_venda: string | null;
   inicio_vigencia: string | null;
   fim_vigencia: string;
+  periodicidade: PeriodicidadeRenovacao;
   produto_id: string;
   produto_nome: string;
   produto_categoria: string | null;
@@ -39,6 +48,8 @@ export interface ResumoRenovacaoProduto {
 export interface ResultadoRenovacoes {
   dados: RenovacaoListaItem[];
   por_produto: ResumoRenovacaoProduto[];
+  /** Resumo sem o filtro de produto, mas respeitando os demais filtros. */
+  facetas_produto: ResumoRenovacaoProduto[];
   total: number;
   valor_total: number;
   pagina: number;

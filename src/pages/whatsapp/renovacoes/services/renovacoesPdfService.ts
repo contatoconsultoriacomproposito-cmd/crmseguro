@@ -1,4 +1,4 @@
-import type { FiltrosRenovacoes, ResultadoRenovacoes } from '../types/renovacoes';
+import { ROTULOS_PERIODICIDADE_RENOVACAO, type FiltrosRenovacoes, type ResultadoRenovacoes } from '../types/renovacoes';
 
 const moeda = (n: number): string =>
   Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -48,8 +48,10 @@ export async function gerarPdfRenovacoes(
   pdf.text(periodo, margem, 29);
   pdf.text(venda, margem + 105, 29);
   if (filtros.busca && filtros.busca.trim().length >= 3) {
-    pdf.text(`Busca: ${filtros.busca.slice(0, 80)}`, margem, 35);
+    pdf.text(`Busca: ${filtros.busca.slice(0, 48)}`, margem, 35);
   }
+
+  pdf.text(`Periodicidade: ${(filtros.periodicidades?.length ? filtros.periodicidades : ['ANUAL', 'PERSONALIZADO'] as const).map(p => ROTULOS_PERIODICIDADE_RENOVACAO[p]).join(', ')}`, margem + 105, 35);
 
   pdf.setFillColor(239, 246, 255);
   pdf.roundedRect(margem, 40, disponivel, 18, 2.5, 2.5, 'F');
@@ -123,7 +125,7 @@ export async function gerarPdfRenovacoes(
     body: resultado.dados.map(item => [
       `${item.numero_proposta}\n${item.cliente_nome}`,
       `Venda: ${dataBR(item.data_venda)}\nInício: ${dataBR(item.inicio_vigencia)}\nFim: ${dataBR(item.fim_vigencia)}`,
-      item.produto_nome,
+      `${item.produto_nome}\n${ROTULOS_PERIODICIDADE_RENOVACAO[item.periodicidade]}`,
       moeda(item.valor_premio_atual),
       item.numero_apolice || '—',
       item.corretor_nome,

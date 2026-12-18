@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../types/propostas";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -99,7 +100,7 @@ function estadoInicial(
       contrato?.inicio_vigencia ??
       inicioSugerido,
     fim_vigencia:
-      contrato?.periodicidade === "UNICO"
+      periodicidadeSemFim(contrato?.periodicidade)
         ? ""
         : contrato?.fim_vigencia ?? fimSugerido,
     periodicidade:
@@ -211,7 +212,7 @@ export default function ModalEmitirContrato({
     setForm((atual) => ({
       ...atual,
       [campo]: valor,
-      ...(campo === "periodicidade" && valor === "UNICO"
+      ...(campo === "periodicidade" && periodicidadeSemFim(valor)
         ? { fim_vigencia: "" }
         : {}),
     }));
@@ -243,7 +244,7 @@ export default function ModalEmitirContrato({
       return "Informe a periodicidade.";
     }
 
-    if (form.periodicidade !== "UNICO") {
+    if (!periodicidadeSemFim(form.periodicidade)) {
       if (!form.fim_vigencia) {
         return "Informe o fim da vigência.";
       }
@@ -284,7 +285,7 @@ export default function ModalEmitirContrato({
           inicio_vigencia:
             form.inicio_vigencia,
           fim_vigencia:
-            form.periodicidade === "UNICO" ? null : form.fim_vigencia,
+            periodicidadeSemFim(form.periodicidade) ? null : form.fim_vigencia,
           periodicidade:
             form.periodicidade,
         });
@@ -455,7 +456,7 @@ export default function ModalEmitirContrato({
                   )}
                 </select>
               </div>
-              <div className={form.periodicidade === "UNICO" ? "sm:col-span-2" : undefined}>
+              <div className={periodicidadeSemFim(form.periodicidade) ? "sm:col-span-2" : undefined}>
                 <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Início da vigência *
                 </label>
@@ -476,7 +477,7 @@ export default function ModalEmitirContrato({
                 />
               </div>
 
-              {form.periodicidade !== "UNICO" && (
+              {!periodicidadeSemFim(form.periodicidade) && (
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Fim da vigência *

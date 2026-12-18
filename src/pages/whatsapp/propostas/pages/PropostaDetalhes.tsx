@@ -1,3 +1,4 @@
+import { periodicidadeSemFim, periodicidadeRenovavel } from "../types/propostas";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -846,7 +847,7 @@ export default function PropostaDetalhes() {
     setContratoEditandoVigencia(contrato.id);
     setNovoInicioVigencia(contrato.inicio_vigencia ?? "");
     setNovaPeriodicidade(contrato.periodicidade ?? "");
-    setNovoFimVigencia(contrato.periodicidade === "UNICO" ? "" : contrato.fim_vigencia ?? "");
+    setNovoFimVigencia(periodicidadeSemFim(contrato.periodicidade) ? "" : contrato.fim_vigencia ?? "");
   };
 
   const cancelarEdicaoVigencia = () => {
@@ -870,12 +871,12 @@ export default function PropostaDetalhes() {
     }
 
     if (!novaPeriodicidade || !novoInicioVigencia ||
-        (novaPeriodicidade !== "UNICO" && !novoFimVigencia)) {
+        (!periodicidadeSemFim(novaPeriodicidade) && !novoFimVigencia)) {
       toast.error("Informe a periodicidade e as datas aplicáveis.");
       return;
     }
 
-    if (novaPeriodicidade !== "UNICO" && novoFimVigencia < novoInicioVigencia) {
+    if (!periodicidadeSemFim(novaPeriodicidade) && novoFimVigencia < novoInicioVigencia) {
       toast.error(
         "O fim da vigência não pode ser anterior ao início."
       );
@@ -888,7 +889,7 @@ export default function PropostaDetalhes() {
       const resultado = await atualizarVigenciaContrato(
         contrato.id,
         novoInicioVigencia,
-        novaPeriodicidade === "UNICO" ? null : novoFimVigencia,
+        periodicidadeSemFim(novaPeriodicidade) ? null : novoFimVigencia,
         novaPeriodicidade
       );
 
@@ -988,7 +989,7 @@ export default function PropostaDetalhes() {
 
     setContratoParaReativar(contrato.id);
     setInicioReativacao(contrato.inicio_vigencia ?? "");
-    setFimReativacao(contrato.periodicidade === "UNICO" ? "" : contrato.fim_vigencia ?? "");
+    setFimReativacao(periodicidadeSemFim(contrato.periodicidade) ? "" : contrato.fim_vigencia ?? "");
   };
 
   const cancelarReativacao = () => {
@@ -1009,12 +1010,12 @@ export default function PropostaDetalhes() {
       return;
     }
 
-    if (!inicioReativacao || (contrato.periodicidade !== "UNICO" && !fimReativacao)) {
+    if (!inicioReativacao || (!periodicidadeSemFim(contrato.periodicidade) && !fimReativacao)) {
       toast.error("Informe o início e o fim da vigência.");
       return;
     }
 
-    if (contrato.periodicidade !== "UNICO" && fimReativacao < inicioReativacao) {
+    if (!periodicidadeSemFim(contrato.periodicidade) && fimReativacao < inicioReativacao) {
       toast.error(
         "O fim da vigência não pode ser anterior ao início."
       );
@@ -1027,7 +1028,7 @@ export default function PropostaDetalhes() {
       `Status atual: ENCERRADO\n` +
       `Novo status: ATIVO\n\n` +
       `Início: ${formatarData(inicioReativacao)}\n` +
-      `Fim: ${contrato.periodicidade === "UNICO" ? "Sem término" : formatarData(fimReativacao)}\n\n` +
+      `Fim: ${periodicidadeSemFim(contrato.periodicidade) ? "Sem término" : formatarData(fimReativacao)}\n\n` +
       `Esta operação será registrada na auditoria.\n\n` +
       `Deseja realmente reativar este contrato?`
     );
@@ -1040,7 +1041,7 @@ export default function PropostaDetalhes() {
       const resultado = await reativarContrato(
         contrato.id,
         inicioReativacao,
-        contrato.periodicidade === "UNICO" ? null : fimReativacao
+        periodicidadeSemFim(contrato.periodicidade) ? null : fimReativacao
       );
 
       setProposta((atual) => {
@@ -2714,7 +2715,7 @@ useEffect(() => {
                           {podeRenovar &&
                             podeOperarContrato(contrato) &&
                             contrato.status === "ATIVO" &&
-                            !(contrato.periodicidade === "UNICO" && !contrato.fim_vigencia) && (
+                            periodicidadeRenovavel(contrato.periodicidade) && Boolean(contrato.fim_vigencia) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -2885,7 +2886,7 @@ useEffect(() => {
                                     onChange={(event) => {
                                       const valor = event.target.value as PeriodicidadeContrato | "";
                                       setNovaPeriodicidade(valor);
-                                      if (valor === "UNICO") setNovoFimVigencia("");
+                                      if (periodicidadeSemFim(valor)) setNovoFimVigencia("");
                                     }}
                                     disabled={salvandoVigencia || Boolean(revertendoEmissao)}
                                     className="mt-1 h-9 w-full rounded-lg border border-blue-300 bg-white px-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -2896,7 +2897,7 @@ useEffect(() => {
                                     )}
                                   </select>
                                 </label>
-                                <div className={novaPeriodicidade === "UNICO" ? "grid gap-2" : "grid grid-cols-2 gap-2"}>
+                                <div className={periodicidadeSemFim(novaPeriodicidade) ? "grid gap-2" : "grid grid-cols-2 gap-2"}>
                                   <div>
                                     <label className="mb-1 block text-xs text-slate-500">
                                       Início
@@ -2913,7 +2914,7 @@ useEffect(() => {
                                     />
                                   </div>
 
-                                  {novaPeriodicidade !== "UNICO" && (
+                                  {!periodicidadeSemFim(novaPeriodicidade) && (
                                   <div>
                                     <label className="mb-1 block text-xs text-slate-500">
                                       Fim
@@ -2941,7 +2942,7 @@ useEffect(() => {
                                       Boolean(revertendoEmissao) ||
                                       !novaPeriodicidade ||
                                       !novoInicioVigencia ||
-                                      (novaPeriodicidade !== "UNICO" &&
+                                      (!periodicidadeSemFim(novaPeriodicidade) &&
                                         (!novoFimVigencia || novoFimVigencia < novoInicioVigencia))
                                     }
                                     title="Salvar vigência"
@@ -2983,7 +2984,7 @@ useEffect(() => {
                                     : "—"}
                                   {contrato.fim_vigencia
                                     ? " até " + formatarData(contrato.fim_vigencia)
-                                    : contrato.periodicidade === "UNICO" && contrato.inicio_vigencia
+                                    : periodicidadeSemFim(contrato.periodicidade) && contrato.inicio_vigencia
                                       ? " · Sem término" : ""}
                                 </span>
 
@@ -3046,7 +3047,7 @@ useEffect(() => {
                                   />
                                 </div>
 
-                                {contrato.periodicidade !== "UNICO" && (
+                                {!periodicidadeSemFim(contrato.periodicidade) && (
                                 <div>
                                   <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                                     Fim da vigência corrigido
@@ -3066,8 +3067,8 @@ useEffect(() => {
                               </div>
 
                               <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                                {contrato.periodicidade === "UNICO"
-                                  ? "Periodicidade única: não há data final de vigência."
+                                {periodicidadeSemFim(contrato.periodicidade)
+                                  ? "Esta periodicidade não possui data final de vigência."
                                   : "A data final corrigida deve ser posterior à data atual."}
                                 {" A reativação não altera outros dados comerciais do contrato."}
                               </p>
@@ -3088,7 +3089,7 @@ useEffect(() => {
                                   disabled={
                                     salvandoReativacao ||
                                     !inicioReativacao ||
-                                    (contrato.periodicidade !== "UNICO" &&
+                                    (!periodicidadeSemFim(contrato.periodicidade) &&
                                       (!fimReativacao || fimReativacao < inicioReativacao))
                                   }
                                   className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"

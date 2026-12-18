@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../types/propostas";
 import { supabase } from '../../../../lib/supabaseClient';
 import type {
   AtualizarPropostaItemPayload,
@@ -628,7 +629,8 @@ export async function listarPropostas(
       .eq(
         'corretora_id',
         corretoraId,
-      );
+      )
+      .in('periodicidade', ['ANUAL', 'PERSONALIZADO']);
 
   /*
    * Filtro de renovação:
@@ -1955,8 +1957,8 @@ export async function emitirContrato(
   if (!['ANUAL', 'MENSAL', 'PERSONALIZADO', 'UNICO'].includes(payload.periodicidade)) {
     throw new Error('Informe uma periodicidade válida.');
   }
-  const fimVigencia = payload.periodicidade === 'UNICO' ? null : payload.fim_vigencia;
-  if (payload.periodicidade !== 'UNICO') {
+  const fimVigencia = periodicidadeSemFim(payload.periodicidade) ? null : payload.fim_vigencia;
+  if (!periodicidadeSemFim(payload.periodicidade)) {
     if (!fimVigencia) {
       throw new Error('Informe o fim da vigência.');
     }
@@ -2085,8 +2087,8 @@ export async function atualizarVigenciaContrato(
   if (periodicidade !== undefined && !PERIODICIDADES_VIGENCIA.has(periodicidade)) {
     throw new Error('Informe uma periodicidade válida.');
   }
-  const fim = periodicidade === 'UNICO' ? null : fimVigencia;
-  if (periodicidade !== undefined && periodicidade !== 'UNICO' && fim === null) {
+  const fim = periodicidadeSemFim(periodicidade) ? null : fimVigencia;
+  if (periodicidade !== undefined && !periodicidadeSemFim(periodicidade) && fim === null) {
     throw new Error('Informe o fim da vigência.');
   }
   validarDatasVigencia(inicioVigencia, fim);
@@ -2102,7 +2104,7 @@ export async function atualizarVigenciaContrato(
   if (error) throw new Error(error.message || 'Não foi possível atualizar a vigência do contrato.');
   if (!data || data.sucesso !== true || data.contrato_id !== contratoId ||
       !validarDataVigencia(data.inicio_vigencia) ||
-      (data.periodicidade === 'UNICO' ? data.fim_vigencia !== null : !validarDataVigencia(data.fim_vigencia)) ||
+      (periodicidadeSemFim(data.periodicidade) ? data.fim_vigencia !== null : !validarDataVigencia(data.fim_vigencia)) ||
       (data.periodicidade !== null && !PERIODICIDADES_VIGENCIA.has(data.periodicidade))) {
     throw new Error('A atualização da vigência não retornou um resultado válido.');
   }
@@ -2345,7 +2347,9 @@ export async function executarAcaoProposta(
     },
   );
 
-  if (error) throw error;
+  if (error) {
+    throw new Error(error.message || 'Não foi possível executar a ação.');
+  }
 
   if (!data) {
     throw new Error(

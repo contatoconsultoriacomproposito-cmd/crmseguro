@@ -25,6 +25,16 @@ export type PeriodicidadeContrato =
   | 'PERSONALIZADO'
   | 'UNICO';
 
+/** Mensal (renovação automática) e única não possuem data final. */
+export function periodicidadeSemFim(valor: unknown): boolean {
+  return valor === 'MENSAL' || valor === 'UNICO';
+}
+
+/** Somente contratos de prazo determinado entram na renovação comercial. */
+export function periodicidadeRenovavel(valor: unknown): boolean {
+  return valor === 'ANUAL' || valor === 'PERSONALIZADO';
+}
+
 export type TipoClienteProposta =
   | 'PF'
   | 'PJ';

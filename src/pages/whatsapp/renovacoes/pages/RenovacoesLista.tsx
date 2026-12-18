@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
-  FileDown, Filter, Loader2, RefreshCw, RotateCcw, Search, X,
+  Check, ExternalLink, FileDown, FileSpreadsheet, Filter, Loader2, RefreshCw, RotateCcw, Search, X,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../../../auth/AuthContext';
 import { usePermissoes } from '../../hooks/usePermissoes';
 import { listarRenovacoes, obterOpcoesRenovacoes } from '../services/renovacoesService';
 import { gerarPdfRenovacoes } from '../services/renovacoesPdfService';
-import type { FiltrosRenovacoes, OpcoesRenovacoes, ResultadoRenovacoes } from '../types/renovacoes';
+import { ROTULOS_PERIODICIDADE_RENOVACAO, type FiltrosRenovacoes, type OpcoesRenovacoes, type ResultadoRenovacoes, type PeriodicidadeRenovacao } from '../types/renovacoes';
 
 const PAGE_SIZE = 20;
 
@@ -26,6 +26,7 @@ function filtrosIniciais(): FiltrosRenovacoes {
     busca: '',
     corretor_ids: [],
     produto_ids: [],
+    periodicidades: [],
     data_venda_inicio: '',
     data_venda_fim: '',
     vigencia_inicio: dataLocal(inicio),
@@ -45,8 +46,28 @@ function dataBR(valor?: string | null): string {
 function FiltroDropdown({
   titulo, quantidade, children,
 }: { titulo: string; quantidade: number; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const fecharFora = (event: PointerEvent) => {
+      const el = ref.current;
+      if (el?.open && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    };
+    const fecharEscape = (event: KeyboardEvent) => {
+      const el = ref.current;
+      if (event.key === 'Escape' && el?.open) {
+        el.open = false;
+        el.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', fecharFora);
+    document.addEventListener('keydown', fecharEscape);
+    return () => {
+      document.removeEventListener('pointerdown', fecharFora);
+      document.removeEventListener('keydown', fecharEscape);
+    };
+  }, []);
   return (
-    <details className="group relative">
+    <details ref={ref} className="group relative">
       <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800">
         {titulo}
         {quantidade > 0 && (
@@ -109,7 +130,6 @@ function PeriodoFiltro({
 }
 
 export default function RenovacoesLista() {
-  const navigate = useNavigate();
   const { userProfile } = useAuth();
   const { escopo } = usePermissoes();
   const administrador = userProfile?.tipo_usuario === 'CORRETORA' || userProfile?.tipo_usuario === 'ADMIN';
@@ -125,7 +145,8 @@ export default function RenovacoesLista() {
   const [erroOpcoes, setErroOpcoes] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoRenovacoes | null>(null);
   const [loading, setLoading] = useState(false);
-  const [exportando, setExportando] = useState(false);
+  const [exportando, setExportando] = useState<'pdf' | 'excel' | null>(null);
+  const [chaveResultado, setChaveResultado] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [pagina, setPagina] = useState(1);
   const [recarregar, setRecarregar] = useState(0);
@@ -143,6 +164,7 @@ export default function RenovacoesLista() {
     busca: buscaAplicada,
     corretor_ids: filtros.corretor_ids,
     produto_ids: filtros.produto_ids,
+    periodicidades: filtros.periodicidades,
     data_venda_inicio: filtros.data_venda_inicio,
     data_venda_fim: filtros.data_venda_fim,
     vigencia_inicio: filtros.vigencia_inicio,
@@ -151,6 +173,7 @@ export default function RenovacoesLista() {
     buscaAplicada,
     filtros.corretor_ids,
     filtros.produto_ids,
+    filtros.periodicidades,
     filtros.data_venda_inicio,
     filtros.data_venda_fim,
     filtros.vigencia_inicio,
@@ -168,6 +191,8 @@ export default function RenovacoesLista() {
     return () => { ativo = false; };
   }, [podeVisualizar]);
 
+  const chaveConsulta = JSON.stringify([parametros, pagina, recarregar, userProfile?.id, escopoLeitura]);
+
   useEffect(() => {
     if (!podeVisualizar) {
       setResultado(null);
@@ -181,6 +206,7 @@ export default function RenovacoesLista() {
       .then(data => {
         if (!ativo) return;
         setResultado(data);
+        setChaveResultado(chaveConsulta);
       })
       .catch(error => {
         if (!ativo) return;
@@ -189,12 +215,23 @@ export default function RenovacoesLista() {
       })
       .finally(() => { if (ativo) setLoading(false); });
     return () => { ativo = false; };
-  }, [parametros, pagina, podeVisualizar, recarregar]);
+  }, [parametros, pagina, podeVisualizar, recarregar, chaveConsulta]);
 
   const filtrosExtras = (filtros.corretor_ids?.length ?? 0) +
     (filtros.produto_ids?.length ?? 0) +
+    (filtros.periodicidades?.length ?? 0) +
     Number(Boolean(filtros.data_venda_inicio || filtros.data_venda_fim));
+  const selecionados = filtros.produto_ids ?? [];
+  const facetas = resultado?.facetas_produto ?? [];
+  // Um produto selecionado continua visível mesmo quando outro filtro zera seus resultados.
+  const cards = [...facetas, ...selecionados.filter(id => !facetas.some(p => p.produto_id === id))
+    .map(id => ({ produto_id: id, produto_nome: opcoes.produtos.find(p => p.id === id)?.nome ?? 'Produto selecionado', quantidade: 0, valor_total: 0 }))];
+  const totalCards = facetas.reduce((acc, p) => acc + p.quantidade, 0);
+  const valorCards = facetas.reduce((acc, p) => acc + p.valor_total, 0);
   const total = resultado?.total ?? 0;
+  const buscaPendente = ((filtros.busca?.trim().length ?? 0) >= 3 ? filtros.busca?.trim() : '') !== buscaAplicada;
+  const consultaPendente = loading || chaveResultado !== chaveConsulta || buscaPendente;
+  const gradePendente = loading || (chaveResultado !== chaveConsulta && !erro);
   const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const inicioExibido = total ? (pagina - 1) * PAGE_SIZE + 1 : 0;
   const fimExibido = Math.min(pagina * PAGE_SIZE, total);
@@ -203,7 +240,7 @@ export default function RenovacoesLista() {
     if (resultado && pagina > totalPaginas) setPagina(totalPaginas);
   }, [resultado, pagina, totalPaginas]);
 
-  function alterarCampo(chave: keyof FiltrosRenovacoes, valor: string): void {
+  function alterarCampo(chave: 'busca' | 'data_venda_inicio' | 'data_venda_fim' | 'vigencia_inicio' | 'vigencia_fim', valor: string): void {
     setFiltros(prev => ({ ...prev, [chave]: valor }));
     if (chave !== 'busca') setPagina(1);
   }
@@ -216,19 +253,36 @@ export default function RenovacoesLista() {
     setPagina(1);
   }
 
+  function alternarPeriodicidade(valor: PeriodicidadeRenovacao): void {
+    setFiltros(prev => {
+      const atual = prev.periodicidades ?? [];
+      return { ...prev, periodicidades: atual.includes(valor) ? atual.filter(p => p !== valor) : [...atual, valor] };
+    });
+    setPagina(1);
+  }
+
+  function limparProdutos(): void {
+    setFiltros(prev => ({ ...prev, produto_ids: [] }));
+    setPagina(1);
+  }
+
   const atualizar = useCallback(() => setRecarregar(prev => prev + 1), []);
 
-  async function exportarPdf(): Promise<void> {
-    if (!podeExportar || exportando) return;
-    setExportando(true);
+  async function exportar(formato: 'pdf' | 'excel'): Promise<void> {
+    if (!podeExportar || exportando || consultaPendente || total === 0) return;
+    setExportando(formato);
     setErro(null);
     try {
       const exportacao = await listarRenovacoes(parametros, 1, PAGE_SIZE, true);
-      await gerarPdfRenovacoes(exportacao, parametros);
+      if (formato === 'pdf') await gerarPdfRenovacoes(exportacao, parametros);
+      else {
+        const { gerarExcelRenovacoes } = await import('../services/renovacoesExcelService');
+        await gerarExcelRenovacoes(exportacao, parametros);
+      }
     } catch (error) {
-      setErro(error instanceof Error ? error.message : 'Não foi possível exportar o relatório PDF.');
+      setErro(error instanceof Error ? error.message : 'Não foi possível exportar o relatório.');
     } finally {
-      setExportando(false);
+      setExportando(null);
     }
   }
 
@@ -269,15 +323,26 @@ export default function RenovacoesLista() {
               <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />Atualizar
             </button>
             {podeExportar && (
-              <button
-                type="button"
-                onClick={() => void exportarPdf()}
-                disabled={loading || exportando || !resultado || total === 0}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {exportando ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
-                Exportar PDF
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => void exportar('pdf')}
+                  disabled={consultaPendente || Boolean(exportando) || !resultado || total === 0}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {exportando === 'pdf' ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
+                  Exportar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportar('excel')}
+                  disabled={consultaPendente || Boolean(exportando) || !resultado || total === 0}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {exportando === 'excel' ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
+                  Exportar Excel
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -285,22 +350,52 @@ export default function RenovacoesLista() {
         <section aria-label="Valor estimado por produto" className="mb-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-slate-700 dark:text-slate-200">Valor estimado de renovação por produto</h2>
-            <span className="text-xs text-slate-500">Todos os registros filtrados, independentemente da página</span>
+            <span className="text-xs text-slate-500" aria-live="polite">{gradePendente ? 'Atualizando valores…' : 'Selecione um ou mais produtos para filtrar a grade.'}</span>
           </div>
           <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 dark:border-blue-900 dark:bg-blue-950/30">
-              <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">Prêmio total atual</p>
-              <p className="mt-1 text-xl font-bold text-blue-700 dark:text-blue-300">{moeda(resultado?.valor_total ?? 0)}</p>
-              <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">{total} contratos a renovar</p>
-            </div>
-            {(resultado?.por_produto ?? []).map(produto => (
-              <div key={produto.produto_id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                <p title={produto.produto_nome} className="truncate text-xs font-semibold uppercase tracking-wide text-slate-500">{produto.produto_nome}</p>
-                <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{moeda(produto.valor_total)}</p>
-                <p className="mt-1 text-xs text-slate-400">{produto.quantidade} contrato(s)</p>
+            <button
+              type="button"
+              aria-pressed={selecionados.length === 0}
+              onClick={limparProdutos}
+              className={`rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${selecionados.length === 0
+                ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500 dark:bg-blue-950/40'
+                : 'border-slate-200 bg-white hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900'}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">Todos os produtos</p>
+                {selecionados.length === 0 && <Check size={16} className="text-blue-600 dark:text-blue-400" />}
               </div>
-            ))}
+              <p className="mt-1 text-xl font-bold text-blue-700 dark:text-blue-300">{moeda(valorCards)}</p>
+              <p className="mt-1 text-xs text-blue-600 dark:text-blue-400">{totalCards} contratos a renovar</p>
+            </button>
+            {cards.map(produto => {
+              const ativo = selecionados.includes(produto.produto_id);
+              return (
+                <button
+                  key={produto.produto_id}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => alternarValor('produto_ids', produto.produto_id)}
+                  className={`min-w-0 rounded-xl border p-4 text-left shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${ativo
+                    ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500 dark:bg-blue-950/40'
+                    : 'border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800'}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p title={produto.produto_nome} className="truncate text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-300">{produto.produto_nome}</p>
+                    {ativo && <Check size={16} className="shrink-0 text-blue-600 dark:text-blue-400" />}
+                  </div>
+                  <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{moeda(produto.valor_total)}</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{produto.quantidade} contrato(s)</p>
+                </button>
+              );
+            })}
           </div>
+          {selecionados.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-3 text-sm text-blue-700 dark:text-blue-300">
+              <strong>{selecionados.length} produto(s) selecionado(s)</strong>
+              <button type="button" onClick={limparProdutos} className="inline-flex items-center gap-1 text-xs font-semibold hover:underline"><X size={14} /> Limpar seleção</button>
+            </div>
+          )}
           <p className="text-xs text-slate-400">Estimativa baseada no prêmio atual do contrato, não em nova cotação.</p>
         </section>
 
@@ -342,6 +437,11 @@ export default function RenovacoesLista() {
                   <FiltroCheckbox key={p.id} checked={(filtros.produto_ids ?? []).includes(p.id)} label={p.nome} detalhe={p.categoria} onChange={() => alternarValor('produto_ids', p.id)} />
                 )) : <p className="p-3 text-xs text-slate-500">Nenhum produto disponível.</p>}
               </FiltroDropdown>
+              <FiltroDropdown titulo="Periodicidade" quantidade={filtros.periodicidades?.length ?? 0}>
+                {(Object.keys(ROTULOS_PERIODICIDADE_RENOVACAO) as PeriodicidadeRenovacao[]).map(p => (
+                  <FiltroCheckbox key={p} checked={(filtros.periodicidades ?? []).includes(p)} label={ROTULOS_PERIODICIDADE_RENOVACAO[p]} onChange={() => alternarPeriodicidade(p)} />
+                ))}
+              </FiltroDropdown>
               <PeriodoFiltro
                 titulo="Venda" inicio={filtros.data_venda_inicio ?? ''} fim={filtros.data_venda_fim ?? ''}
                 onInicio={v => alterarCampo('data_venda_inicio', v)} onFim={v => alterarCampo('data_venda_fim', v)}
@@ -363,7 +463,7 @@ export default function RenovacoesLista() {
         </section>
 
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
-          <p><strong className="text-slate-900 dark:text-white">{total}</strong> renovações encontradas</p>
+          <p><strong className="text-slate-900 dark:text-white">{total}</strong> renovações encontradas · <strong className="text-slate-900 dark:text-white">{moeda(resultado?.valor_total ?? 0)}</strong> em prêmios atuais</p>
           {total > 0 && <p className="text-xs">Exibindo {inicioExibido}–{fimExibido} de {total}</p>}
         </div>
         {erro && (
@@ -371,7 +471,7 @@ export default function RenovacoesLista() {
             <AlertTriangle size={18} className="shrink-0" />{erro}
           </div>
         )}
-        {loading ? (
+        {gradePendente ? (
           <div className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <Loader2 size={26} className="animate-spin text-blue-600" />
             <p className="mt-3 text-sm text-slate-500">Carregando renovações...</p>
@@ -416,18 +516,21 @@ export default function RenovacoesLista() {
                       </td>
                       <td className="px-4 py-4">
                         <span className="inline-flex max-w-[230px] rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">{item.produto_nome}</span>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{ROTULOS_PERIODICIDADE_RENOVACAO[item.periodicidade]}</p>
                       </td>
                       <td className="px-4 py-4 text-right text-sm font-bold text-slate-800 dark:text-white">{moeda(item.valor_premio_atual)}</td>
                       <td className="px-4 py-4 text-sm text-slate-600 dark:text-slate-300">{item.numero_apolice || '—'}</td>
                       <td className="px-4 py-4 text-sm text-slate-600 dark:text-slate-300">{item.corretor_nome}</td>
                       <td className="px-4 py-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/whatsapp/propostas/${item.proposta_id}`)}
+                        <Link
+                          to={`/whatsapp/propostas/${item.proposta_id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Abrir proposta em nova guia"
                           className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                         >
-                          Abrir <ChevronRight size={15} />
-                        </button>
+                          Abrir <ExternalLink size={14} />
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -437,7 +540,7 @@ export default function RenovacoesLista() {
           </div>
         )}
 
-        {!loading && totalPaginas > 1 && (
+        {!gradePendente && totalPaginas > 1 && (
           <footer className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
             <p className="text-sm text-slate-500">Página <strong>{pagina}</strong> de <strong>{totalPaginas}</strong></p>
             <div className="flex gap-2">

@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../../propostas/types/propostas";
 import {
   ChevronRight,
   FileCheck2,
@@ -32,6 +33,7 @@ interface ContratoBaseRow {
   numero_apolice: string | null
   inicio_vigencia: string | null
   fim_vigencia: string | null
+  periodicidade: string | null
   status: string
   valor_aceito: number | null
   valor_atual: number | null
@@ -70,6 +72,7 @@ const SELECT_CONTRATO = `
   numero_apolice,
   inicio_vigencia,
   fim_vigencia,
+  periodicidade,
   status,
   valor_aceito,
   valor_atual,
@@ -883,9 +886,7 @@ export default function ContactContratosTab({
 
                   <Info
                     label="Fim"
-                    value={formatarData(
-                      contrato.fim_vigencia
-                    )}
+                    value={periodicidadeSemFim(contrato.periodicidade) ? "Sem término" : formatarData(contrato.fim_vigencia)}
                   />
                 </div>
               </button>

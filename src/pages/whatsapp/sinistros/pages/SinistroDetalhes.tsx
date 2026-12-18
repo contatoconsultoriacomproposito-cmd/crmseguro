@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../../propostas/types/propostas";
 import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -1155,8 +1156,10 @@ export default function SinistroDetalhes() {
                     <div>
                       <div className="text-xs text-slate-500">Vigência</div>
                       <div>
-                        {formatarData(apolice.data_inicio_vigencia)} até{" "}
-                        {formatarData(apolice.data_fim_vigencia)}
+                        {formatarData(apolice.data_inicio_vigencia)}{" "}
+                        {periodicidadeSemFim(apolice.periodicidade) && !apolice.data_fim_vigencia
+                          ? "· Sem término"
+                          : "até " + formatarData(apolice.data_fim_vigencia)}
                       </div>
                     </div>
                   </div>

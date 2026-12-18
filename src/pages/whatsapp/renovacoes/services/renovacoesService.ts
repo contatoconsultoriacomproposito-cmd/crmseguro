@@ -20,16 +20,19 @@ function normalizarResultado(raw: unknown): ResultadoRenovacoes {
   const result = raw as Record<string, unknown>;
   const dados = Array.isArray(result.dados) ? result.dados : [];
   const porProduto = Array.isArray(result.por_produto) ? result.por_produto : [];
+  const facetasProduto = Array.isArray(result.facetas_produto) ? result.facetas_produto : [];
+  const normalizarProduto = (item: unknown): ResumoRenovacaoProduto => {
+    const r = item as ResumoRenovacaoProduto;
+    return { ...r, valor_total: numero(r.valor_total), quantidade: numero(r.quantidade) };
+  };
 
   return {
     dados: dados.map((item: unknown) => {
       const r = item as RenovacaoListaItem;
       return { ...r, valor_premio_atual: numero(r.valor_premio_atual) };
     }),
-    por_produto: porProduto.map((item: unknown) => {
-      const r = item as ResumoRenovacaoProduto;
-      return { ...r, valor_total: numero(r.valor_total), quantidade: numero(r.quantidade) };
-    }),
+    por_produto: porProduto.map(normalizarProduto),
+    facetas_produto: facetasProduto.map(normalizarProduto),
     total: numero(result.total),
     valor_total: numero(result.valor_total),
     pagina: numero(result.pagina) || 1,
@@ -46,10 +49,11 @@ export async function listarRenovacoes(
 ): Promise<ResultadoRenovacoes> {
   const busca = filtros.busca?.trim() ?? '';
 
-  const { data, error } = await supabase.rpc('crm_listar_renovacoes', {
+  const { data, error } = await supabase.rpc('crm_listar_renovacoes_v2', {
     p_busca: busca.length >= 3 ? busca : null,
     p_corretor_ids: filtros.corretor_ids?.length ? filtros.corretor_ids : null,
     p_produto_ids: filtros.produto_ids?.length ? filtros.produto_ids : null,
+    p_periodicidades: filtros.periodicidades?.length ? filtros.periodicidades : null,
     p_data_venda_inicio: filtros.data_venda_inicio || null,
     p_data_venda_fim: filtros.data_venda_fim || null,
     p_vigencia_inicio: filtros.vigencia_inicio || null,
@@ -59,11 +63,11 @@ export async function listarRenovacoes(
     p_exportar: exportar,
   });
 
-  if (error) throw error;
+  if (error) throw new Error(error.message || "Não foi possível consultar renovações.");
   const resultado = normalizarResultado(data);
   if (exportar && resultado.excedeu_limite_exportacao) {
     throw new Error(
-      'O relatório ultrapassa 5.000 contratos. Reduza o período ou utilize mais filtros para exportar o PDF completo.',
+      'O relatório ultrapassa 5.000 contratos. Reduza o período ou utilize mais filtros para exportar o relatório completo.',
     );
   }
   return resultado;
@@ -71,7 +75,7 @@ export async function listarRenovacoes(
 
 export async function obterOpcoesRenovacoes(): Promise<OpcoesRenovacoes> {
   const { data, error } = await supabase.rpc('crm_opcoes_filtro_renovacoes');
-  if (error) throw error;
+  if (error) throw new Error(error.message || "Não foi possível consultar renovações.");
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('Não foi possível carregar as opções de filtros.');
   }

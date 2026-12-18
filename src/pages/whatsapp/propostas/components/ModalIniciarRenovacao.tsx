@@ -1,3 +1,4 @@
+import { periodicidadeRenovavel } from "../types/propostas";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -190,6 +191,11 @@ export default function ModalIniciarRenovacao({
       setErro(
         "Somente contratos ativos podem iniciar uma renovação.",
       );
+      return;
+    }
+
+    if (!periodicidadeRenovavel(contrato.periodicidade) || !contrato.fim_vigencia) {
+      setErro("Somente contratos anuais ou personalizados com término de vigência podem iniciar renovação.");
       return;
     }
 
@@ -512,6 +518,9 @@ export default function ModalIniciarRenovacao({
                 salvando ||
                 loadingCorretores ||
                 !cliente ||
+                !contrato ||
+                !periodicidadeRenovavel(contrato.periodicidade) ||
+                !contrato.fim_vigencia ||
                 !corretorId
               }
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"

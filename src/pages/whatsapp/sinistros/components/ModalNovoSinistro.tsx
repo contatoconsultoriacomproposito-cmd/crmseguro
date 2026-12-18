@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../../propostas/types/propostas";
 import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -847,6 +848,7 @@ export default function ModalNovoSinistro({
                 form.apolice.seguradora_nome,
               data_inicio_vigencia:
                 form.apolice.data_inicio_vigencia,
+              periodicidade: form.apolice.periodicidade,
               data_fim_vigencia:
                 form.apolice.data_fim_vigencia,
             },
@@ -1183,11 +1185,9 @@ export default function ModalNovoSinistro({
                           form.apolice
                             .data_inicio_vigencia
                         )}{" "}
-                        até{" "}
-                        {formatarData(
-                          form.apolice
-                            .data_fim_vigencia
-                        )}
+                        {periodicidadeSemFim(form.apolice.periodicidade) && !form.apolice.data_fim_vigencia
+                          ? "· Sem término"
+                          : "até " + formatarData(form.apolice.data_fim_vigencia)}
                       </div>
                     </div>
 

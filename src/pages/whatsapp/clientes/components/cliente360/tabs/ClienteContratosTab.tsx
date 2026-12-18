@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../../../../propostas/types/propostas";
 import {
   FileCheck2,
   Loader2,
@@ -18,6 +19,7 @@ interface ContratoRow {
   numero_apolice: string | null
   inicio_vigencia: string | null
   fim_vigencia: string | null
+  periodicidade: string | null
   status: string
   valor_atual: number | null
   produtoNome?: string
@@ -49,6 +51,7 @@ export default function ClienteContratosTab({
           numero_apolice,
           inicio_vigencia,
           fim_vigencia,
+          periodicidade,
           status,
           valor_atual
         `)
@@ -175,7 +178,7 @@ export default function ClienteContratosTab({
                   </p>
                   <p className="mt-1 text-[11px] text-slate-400">
                     {item.inicio_vigencia || '—'} →{' '}
-                    {item.fim_vigencia || '—'}
+                    {periodicidadeSemFim(item.periodicidade) ? 'Sem término' : item.fim_vigencia || '—'}
                   </p>
                 </div>
               </div>

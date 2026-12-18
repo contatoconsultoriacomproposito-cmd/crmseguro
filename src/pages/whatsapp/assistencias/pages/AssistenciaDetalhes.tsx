@@ -1,3 +1,4 @@
+import { periodicidadeSemFim } from "../../propostas/types/propostas";
 import { resolverClienteHistorico } from '../../services/clienteHistoricoService'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -62,6 +63,7 @@ type ApoliceDetalhes = {
   seguradora_nome: string | null;
   data_inicio_vigencia: string | null;
   data_fim_vigencia: string | null;
+  periodicidade: string | null;
 };
 
 type FormAssistencia = {
@@ -479,6 +481,7 @@ export default function AssistenciaDetalhes() {
 
             data_fim_vigencia:
                 snapshot.data_fim_vigencia || null,
+            periodicidade: snapshot.periodicidade || null,
             });
         } else {
             setApolice(null);
@@ -1490,7 +1493,7 @@ export default function AssistenciaDetalhes() {
                   />
                   <Info
                     label="Vigência"
-                    valor={`${apolice.data_inicio_vigencia || "Não informada"} até ${apolice.data_fim_vigencia || "Não informada"}`}
+                    valor={`${apolice.data_inicio_vigencia || "Não informada"} ${periodicidadeSemFim(apolice.periodicidade) && !apolice.data_fim_vigencia ? "· Sem término" : "até " + (apolice.data_fim_vigencia || "Não informada")}`}
                   />
                 </div>
               ) : (
