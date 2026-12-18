@@ -93,7 +93,7 @@ export interface EmitirContratoPayload {
   contrato_id: string;
   numero_apolice: string;
   inicio_vigencia: string;
-  fim_vigencia: string;
+  fim_vigencia: string | null;
   periodicidade: PeriodicidadeContrato;
 }
 

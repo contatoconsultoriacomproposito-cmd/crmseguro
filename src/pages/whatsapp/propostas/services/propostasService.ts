@@ -24,7 +24,7 @@ import type {
   PropostaFiltroProduto,
 } from '../types/propostas';
 
-import type { EmitirContratoPayload } from '../types/propostas';
+import type { EmitirContratoPayload, PeriodicidadeContrato } from '../types/propostas';
 
 type UsuarioPerfilMinimo = {
   id: string;
@@ -1952,11 +1952,17 @@ export async function emitirContrato(
   if (!payload.inicio_vigencia) {
     throw new Error('Informe o início da vigência.');
   }
-  if (!payload.fim_vigencia) {
-    throw new Error('Informe o fim da vigência.');
+  if (!['ANUAL', 'MENSAL', 'PERSONALIZADO', 'UNICO'].includes(payload.periodicidade)) {
+    throw new Error('Informe uma periodicidade válida.');
   }
-  if (payload.fim_vigencia < payload.inicio_vigencia) {
-    throw new Error('O fim da vigência não pode ser anterior ao início.');
+  const fimVigencia = payload.periodicidade === 'UNICO' ? null : payload.fim_vigencia;
+  if (payload.periodicidade !== 'UNICO') {
+    if (!fimVigencia) {
+      throw new Error('Informe o fim da vigência.');
+    }
+    if (fimVigencia < payload.inicio_vigencia) {
+      throw new Error('O fim da vigência não pode ser anterior ao início.');
+    }
   }
 
   // A autorização definitiva (inclusive issue=tenant) acontece na RPC.
@@ -1966,7 +1972,7 @@ export async function emitirContrato(
     p_contrato_id: payload.contrato_id,
     p_numero_apolice: numeroApolice,
     p_inicio_vigencia: payload.inicio_vigencia,
-    p_fim_vigencia: payload.fim_vigencia,
+    p_fim_vigencia: fimVigencia,
     p_periodicidade: payload.periodicidade,
   });
 
@@ -2042,22 +2048,29 @@ export async function atualizarNumeroApoliceContrato(
 }
 
 
-/**
- * Corrige as datas de vigência de um contrato já emitido.
- *
- * A autorização definitiva ocorre na RPC:
- * crm_atualizar_vigencia_contrato
- *
- * Permissão: operacoes.propostas.correct_term
- * Escopos: own / tenant
- *
- * Atualiza exclusivamente inicio_vigencia e fim_vigencia,
- * além dos campos de auditoria no banco.
- */
+const PERIODICIDADES_VIGENCIA = new Set<PeriodicidadeContrato>([
+  'ANUAL', 'MENSAL', 'PERSONALIZADO', 'UNICO',
+]);
+
+function validarDataVigencia(valor: unknown): valor is string {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const [ano, mes, dia] = valor.split('-').map(Number);
+  const data = new Date(Date.UTC(ano, mes - 1, dia));
+  return data.getUTCFullYear() === ano && data.getUTCMonth() === mes - 1 && data.getUTCDate() === dia;
+}
+
+function validarDatasVigencia(inicio: string, fim: string | null) {
+  if (!validarDataVigencia(inicio)) throw new Error('Informe uma data de início de vigência válida.');
+  if (fim !== null && !validarDataVigencia(fim)) throw new Error('Informe uma data de fim de vigência válida.');
+  if (fim !== null && fim < inicio) throw new Error('O fim da vigência não pode ser anterior ao início.');
+}
+
+/** Corrige período e periodicidade; autorização definitiva na RPC (correct_term). */
 export async function atualizarVigenciaContrato(
   contratoId: string,
   inicioVigencia: string,
-  fimVigencia: string,
+  fimVigencia: string | null,
+  periodicidade?: PeriodicidadeContrato,
 ): Promise<{
   sucesso: boolean;
   alterado: boolean;
@@ -2065,69 +2078,34 @@ export async function atualizarVigenciaContrato(
   inicio_anterior: string | null;
   fim_anterior: string | null;
   inicio_vigencia: string;
-  fim_vigencia: string;
+  fim_vigencia: string | null;
+  periodicidade: PeriodicidadeContrato | null;
 }> {
-  if (!contratoId) {
-    throw new Error('Contrato não informado.');
+  if (!contratoId) throw new Error('Contrato não informado.');
+  if (periodicidade !== undefined && !PERIODICIDADES_VIGENCIA.has(periodicidade)) {
+    throw new Error('Informe uma periodicidade válida.');
   }
-
-  const validarData = (valor: string): boolean => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
-      return false;
-    }
-
-    const [ano, mes, dia] = valor.split('-').map(Number);
-    const data = new Date(Date.UTC(ano, mes - 1, dia));
-
-    return (
-      data.getUTCFullYear() === ano &&
-      data.getUTCMonth() === mes - 1 &&
-      data.getUTCDate() === dia
-    );
-  };
-
-  if (!validarData(inicioVigencia)) {
-    throw new Error('Informe uma data de início de vigência válida.');
+  const fim = periodicidade === 'UNICO' ? null : fimVigencia;
+  if (periodicidade !== undefined && periodicidade !== 'UNICO' && fim === null) {
+    throw new Error('Informe o fim da vigência.');
   }
-
-  if (!validarData(fimVigencia)) {
-    throw new Error('Informe uma data de fim de vigência válida.');
-  }
-
-  if (fimVigencia < inicioVigencia) {
-    throw new Error(
-      'O fim da vigência não pode ser anterior ao início.',
-    );
-  }
-
+  validarDatasVigencia(inicioVigencia, fim);
   const { data, error } = await supabase.rpc(
-    'crm_atualizar_vigencia_contrato',
+    'crm_corrigir_vigencia_periodicidade_contrato',
     {
       p_contrato_id: contratoId,
       p_inicio_vigencia: inicioVigencia,
-      p_fim_vigencia: fimVigencia,
+      p_fim_vigencia: fim,
+      p_periodicidade: periodicidade ?? null,
     },
   );
-
-  if (error) {
-    throw new Error(
-      error.message ||
-        'Não foi possível atualizar a vigência do contrato.',
-    );
+  if (error) throw new Error(error.message || 'Não foi possível atualizar a vigência do contrato.');
+  if (!data || data.sucesso !== true || data.contrato_id !== contratoId ||
+      !validarDataVigencia(data.inicio_vigencia) ||
+      (data.periodicidade === 'UNICO' ? data.fim_vigencia !== null : !validarDataVigencia(data.fim_vigencia)) ||
+      (data.periodicidade !== null && !PERIODICIDADES_VIGENCIA.has(data.periodicidade))) {
+    throw new Error('A atualização da vigência não retornou um resultado válido.');
   }
-
-  if (
-    !data ||
-    data.sucesso !== true ||
-    data.contrato_id !== contratoId ||
-    !validarData(data.inicio_vigencia) ||
-    !validarData(data.fim_vigencia)
-  ) {
-    throw new Error(
-      'A atualização da vigência não retornou um resultado válido.',
-    );
-  }
-
   return {
     sucesso: true,
     alterado: data.alterado === true,
@@ -2136,24 +2114,15 @@ export async function atualizarVigenciaContrato(
     fim_anterior: data.fim_anterior ?? null,
     inicio_vigencia: data.inicio_vigencia,
     fim_vigencia: data.fim_vigencia,
+    periodicidade: data.periodicidade,
   };
 }
 
-
-
-/**
- * Reativa um contrato ENCERRADO com a vigência corrigida.
- *
- * Permissão: operacoes.propostas.reactivate
- * Escopos: own / tenant
- *
- * A autorização, as regras de renovação e a auditoria
- * são executadas pelo banco através da RPC.
- */
+/** Reativa contrato encerrado; a RPC confirma a periodicidade persistida. */
 export async function reativarContrato(
   contratoId: string,
   inicioVigencia: string,
-  fimVigencia: string,
+  fimVigencia: string | null,
 ): Promise<{
   sucesso: boolean;
   alterado: boolean;
@@ -2163,72 +2132,22 @@ export async function reativarContrato(
   inicio_anterior: string | null;
   fim_anterior: string | null;
   inicio_vigencia: string;
-  fim_vigencia: string;
+  fim_vigencia: string | null;
 }> {
-  if (!contratoId) {
-    throw new Error('Contrato não informado.');
+  if (!contratoId) throw new Error('Contrato não informado.');
+  validarDatasVigencia(inicioVigencia, fimVigencia);
+  const { data, error } = await supabase.rpc('crm_reativar_contrato', {
+    p_contrato_id: contratoId,
+    p_inicio_vigencia: inicioVigencia,
+    p_fim_vigencia: fimVigencia,
+  });
+  if (error) throw new Error(error.message || 'Não foi possível reativar o contrato.');
+  if (!data || data.sucesso !== true || data.alterado !== true || data.contrato_id !== contratoId ||
+      data.status_anterior !== 'ENCERRADO' || data.status !== 'ATIVO' ||
+      !validarDataVigencia(data.inicio_vigencia) ||
+      (data.fim_vigencia !== null && !validarDataVigencia(data.fim_vigencia))) {
+    throw new Error('A reativação não retornou um resultado válido.');
   }
-
-  const validarData = (valor: string): boolean => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
-      return false;
-    }
-
-    const [ano, mes, dia] = valor.split('-').map(Number);
-    const data = new Date(Date.UTC(ano, mes - 1, dia));
-
-    return (
-      data.getUTCFullYear() === ano &&
-      data.getUTCMonth() === mes - 1 &&
-      data.getUTCDate() === dia
-    );
-  };
-
-  if (!validarData(inicioVigencia)) {
-    throw new Error('Informe uma data de início de vigência válida.');
-  }
-
-  if (!validarData(fimVigencia)) {
-    throw new Error('Informe uma data de fim de vigência válida.');
-  }
-
-  if (fimVigencia < inicioVigencia) {
-    throw new Error(
-      'O fim da vigência não pode ser anterior ao início.',
-    );
-  }
-
-  const { data, error } = await supabase.rpc(
-    'crm_reativar_contrato',
-    {
-      p_contrato_id: contratoId,
-      p_inicio_vigencia: inicioVigencia,
-      p_fim_vigencia: fimVigencia,
-    },
-  );
-
-  if (error) {
-    throw new Error(
-      error.message ||
-        'Não foi possível reativar o contrato.',
-    );
-  }
-
-  if (
-    !data ||
-    data.sucesso !== true ||
-    data.alterado !== true ||
-    data.contrato_id !== contratoId ||
-    data.status_anterior !== 'ENCERRADO' ||
-    data.status !== 'ATIVO' ||
-    !validarData(data.inicio_vigencia) ||
-    !validarData(data.fim_vigencia)
-  ) {
-    throw new Error(
-      'A reativação não retornou um resultado válido.',
-    );
-  }
-
   return {
     sucesso: true,
     alterado: true,
@@ -2242,6 +2161,18 @@ export async function reativarContrato(
   };
 }
 
+/** Reverte somente a emissão; não reverte a venda nem apaga dependências. */
+export async function reverterEmissaoContrato(contratoId: string): Promise<void> {
+  if (!contratoId) throw new Error('Contrato não informado.');
+  const { data, error } = await supabase.rpc('crm_reverter_emissao_contrato', {
+    p_contrato_id: contratoId,
+  });
+  if (error) throw new Error(error.message || 'Não foi possível reverter a emissão.');
+  if (!data || data.sucesso !== true || data.contrato_id !== contratoId ||
+      data.status !== 'AGUARDANDO_EMISSAO') {
+    throw new Error('A reversão não retornou um resultado válido.');
+  }
+}
 
 export async function iniciarRenovacaoContrato(
   payload: IniciarRenovacaoContratoPayload,

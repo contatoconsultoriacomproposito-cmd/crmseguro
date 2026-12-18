@@ -99,6 +99,7 @@ export interface PermissoesPropostas {
   reverse: EscopoProposta;
   close: EscopoProposta;
   issue: EscopoProposta;
+  reverse_issue: EscopoProposta;
   correct_term: EscopoProposta;
   reactivate: EscopoProposta;
   financial: EscopoProposta;
@@ -117,6 +118,7 @@ export const PERMISSOES_PROPOSTAS_PADRAO: PermissoesPropostas = {
   reverse: "none",
   close: "none",
   issue: "none",
+  reverse_issue: "none",
   correct_term: "none",
   reactivate: "none",
   financial: "none",
@@ -176,10 +178,16 @@ export const ACOES_PROPOSTAS: Array<{
     descricao: "Executar a emissão inicial de apólices e contratos.",
   },
   {
-    key: "correct_term",
-    label: "Corrigir vigência",
+    key: "reverse_issue",
+    label: "Reverter emissão",
     descricao:
-      "Corrigir as datas de início e fim da vigência de contratos ativos.",
+      "Retornar apólice ativa para aguardando emissão, sem reverter a venda e somente sem dependências.",
+  },
+  {
+    key: "correct_term",
+    label: "Corrigir vigência e periodicidade",
+    descricao:
+      "Corrigir a periodicidade e as datas de vigência de contratos ativos.",
   },
   {
     key: "reactivate",

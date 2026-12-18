@@ -99,8 +99,9 @@ function estadoInicial(
       contrato?.inicio_vigencia ??
       inicioSugerido,
     fim_vigencia:
-      contrato?.fim_vigencia ??
-      fimSugerido,
+      contrato?.periodicidade === "UNICO"
+        ? ""
+        : contrato?.fim_vigencia ?? fimSugerido,
     periodicidade:
       contrato?.periodicidade ?? "ANUAL",
   };
@@ -210,6 +211,9 @@ export default function ModalEmitirContrato({
     setForm((atual) => ({
       ...atual,
       [campo]: valor,
+      ...(campo === "periodicidade" && valor === "UNICO"
+        ? { fim_vigencia: "" }
+        : {}),
     }));
 
     setErro(null);
@@ -235,19 +239,17 @@ export default function ModalEmitirContrato({
       return "Informe o início da vigência.";
     }
 
-    if (!form.fim_vigencia) {
-      return "Informe o fim da vigência.";
-    }
-
-    if (
-      form.fim_vigencia <
-      form.inicio_vigencia
-    ) {
-      return "O fim da vigência não pode ser anterior ao início.";
-    }
-
     if (!form.periodicidade) {
       return "Informe a periodicidade.";
+    }
+
+    if (form.periodicidade !== "UNICO") {
+      if (!form.fim_vigencia) {
+        return "Informe o fim da vigência.";
+      }
+      if (form.fim_vigencia < form.inicio_vigencia) {
+        return "O fim da vigência não pode ser anterior ao início.";
+      }
     }
 
     return null;
@@ -282,7 +284,7 @@ export default function ModalEmitirContrato({
           inicio_vigencia:
             form.inicio_vigencia,
           fim_vigencia:
-            form.fim_vigencia,
+            form.periodicidade === "UNICO" ? null : form.fim_vigencia,
           periodicidade:
             form.periodicidade,
         });
@@ -424,50 +426,6 @@ export default function ModalEmitirContrato({
                 />
               </div>
 
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                  Início da vigência *
-                </label>
-
-                <input
-                  type="date"
-                  value={
-                    form.inicio_vigencia
-                  }
-                  disabled={salvando}
-                  onChange={(event) =>
-                    atualizar(
-                      "inicio_vigencia",
-                      event.target.value
-                    )
-                  }
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
-                  Fim da vigência *
-                </label>
-
-                <input
-                  type="date"
-                  value={form.fim_vigencia}
-                  min={
-                    form.inicio_vigencia ||
-                    undefined
-                  }
-                  disabled={salvando}
-                  onChange={(event) =>
-                    atualizar(
-                      "fim_vigencia",
-                      event.target.value
-                    )
-                  }
-                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                />
-              </div>
-
               <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Periodicidade *
@@ -497,6 +455,52 @@ export default function ModalEmitirContrato({
                   )}
                 </select>
               </div>
+              <div className={form.periodicidade === "UNICO" ? "sm:col-span-2" : undefined}>
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                  Início da vigência *
+                </label>
+
+                <input
+                  type="date"
+                  value={
+                    form.inicio_vigencia
+                  }
+                  disabled={salvando}
+                  onChange={(event) =>
+                    atualizar(
+                      "inicio_vigencia",
+                      event.target.value
+                    )
+                  }
+                  className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              {form.periodicidade !== "UNICO" && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Fim da vigência *
+                  </label>
+
+                  <input
+                    type="date"
+                    value={form.fim_vigencia}
+                    min={
+                      form.inicio_vigencia ||
+                      undefined
+                    }
+                    disabled={salvando}
+                    onChange={(event) =>
+                      atualizar(
+                        "fim_vigencia",
+                        event.target.value
+                      )
+                    }
+                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+
+              )}
             </div>
                     </section>
 
