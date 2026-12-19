@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Database, Users, CalendarDays, CalendarPlus, Check, CheckCheck, CircleCheck, Download, FileAudio, FileImage, FileText, FolderOpen, Headphones, Menu, MessageCircle, MessageCirclePlus, Mic, PanelRightOpen, PanelRightClose, Pencil, Paperclip, Phone, PhoneOff, Play, RotateCcw, Search, SendHorizontal, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { initialAppointments, initialCalls, initialContacts, type DemoAppointment, type DemoCall, type DemoContact, type DemoDocument, type DemoMessage, type DemoStage, type DemoTab } from './demoData'
 
@@ -183,7 +183,7 @@ case 'comissoes':return <Record title="Comissão prevista" detail="Valor demonst
 case 'assistencias':return <Record title={c.contracts.length?'Assistência 24h disponível':'Sem assistências abertas'} detail="Exemplo de acompanhamento pós-venda" value={c.contracts.length?'Nenhuma solicitação pendente':undefined}/>
 case 'sinistros':return <Record title="Acompanhamento de sinistros" detail="Nenhuma ocorrência em aberto para este cliente fictício"/>}}
 function downloadDemoDocument(d:DemoDocument){const blob=new Blob([fileText(d)],{type:'text/plain;charset=utf-8'});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=`demo-${d.name.replace(/\.[^.]+$/,'')}.txt`;document.body.appendChild(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-export default function WhatsAppDemo(){
+export default function WhatsAppDemo({suppressInvite=false}: {suppressInvite?:boolean}){
  const [contacts,setContacts]=useState<DemoContact[]>(initialContacts)
  const [appointments,setAppointments]=useState<DemoAppointment[]>(initialAppointments)
  const [calls,setCalls]=useState<DemoCall[]>(initialCalls)
@@ -211,6 +211,14 @@ export default function WhatsAppDemo(){
  const [transfers,setTransfers]=useState<{contactId:string;from:string;to:string;time:string}[]>([])
  const [callActive,setCallActive]=useState(false)
  const [guideActive,setGuideActive]=useState(false)
+ const [inviteReady,setInviteReady]=useState(false)
+ const inviteHandled=useRef(false)
+ const dismissInvite=useCallback(()=>{
+   if(inviteHandled.current)return
+   inviteHandled.current=true
+   setInviteReady(false)
+ },[])
+ const inviteVisible=inviteReady&&!suppressInvite&&!guideActive&&!modal
  const [guideStep,setGuideStep]=useState(0)
  const [guideRect,setGuideRect]=useState<{top:number;left:number;width:number;height:number}|null>(null)
  const demoRef=useRef<HTMLElement|null>(null)
@@ -227,14 +235,45 @@ export default function WhatsAppDemo(){
  const makeTask=(e:FormEvent)=>{e.preventDefault();if(!taskDraft.trim())return;update(selected.id,c=>({...c,tasks:[...c.tasks,{id:uid(),title:taskDraft.trim(),done:false}]}));setTaskDraft('');setModal(null);alert('Tarefa criada no modo demonstração.')}
  const makeAppointment=(e:FormEvent)=>{e.preventDefault();if(!appointmentTitle.trim()||!appointmentDate||!appointmentTime)return;setAppointments(prev=>[...prev,{id:uid(),contactId:selected.id,title:appointmentTitle.trim(),date:appointmentDate,time:appointmentTime,kind:'Comercial',done:false,description:appointmentDescription}]);setAppointmentTitle('');setAppointmentDescription('');setModal(null);alert('Compromisso criado: confira o calendário ou a lista de conversas.')}
  const newContact=(e:FormEvent)=>{e.preventDefault();if(!newName.trim()||!newPhone.trim())return;const id=uid();setContacts(prev=>[{id,name:newName.trim(),initials:newName.trim().split(/\s+/).slice(0,2).map(w=>w[0].toUpperCase()).join(''),phone:newPhone.trim(),role:'Novo contato',color:'bg-blue-600',owner:'Bruce',stage:'Prospecção',category:'Lead',temperature:'Morno',proposals:[],contracts:[],messages:[{id:uid(),direction:'inbound',text:'Conversa fictícia criada. Experimente responder!',time:nowTime()}],tasks:[],notes:'',documents:[]},...prev]);setNewName('');setNewPhone('');choose(id)}
- const reset=()=>{setTransfers([]);setContacts(initialContacts);setAppointments(initialAppointments);setCalls(initialCalls);setSelectedId('ana');setFilter('Todas');setView('list');setSearch('');setDraft('');setTab('dados');setModal(null);setRamalActive(true);setCallActive(false);setGuideActive(false);setMobileView('list');setPanelOpen(true);setNotice('Demonstração reiniciada.')}
+ const reset=()=>{dismissInvite();setTransfers([]);setContacts(initialContacts);setAppointments(initialAppointments);setCalls(initialCalls);setSelectedId('ana');setFilter('Todas');setView('list');setSearch('');setDraft('');setTab('dados');setModal(null);setRamalActive(true);setCallActive(false);setGuideActive(false);setMobileView('list');setPanelOpen(true);setNotice('Demonstração reiniciada.')}
  const finishCall=()=>{setCallActive(false);setCalls(p=>[{id:uid(),contactId:selected.id,attendant:selected.owner,when:new Date().toLocaleString('pt-BR'),duration:'00:12',status:'Concluída'},...p]);alert('Ligação simulada finalizada e adicionada ao histórico.');setModal('call')}
- const autoStarted=useRef(false)
  const guideFrame=useRef<HTMLDivElement|null>(null)
  const transfer=(id:string,from:string,to:string)=>{if(from===to)return;update(id,c=>({...c,owner:to}));setTransfers(prev=>[...prev,{contactId:id,from,to,time:nowTime()}]);alert(`Atendimento transferido de ${from} para ${to}. Histórico preservado.`)}
  const [paused,setPaused]=useState(false)
- const jump=(step:number)=>{autoStarted.current=true;setGuideStep(step);setModal(null);setGuideActive(true);const target=initialTour[step].target;setView(target==='kanban-board'?'kanban':target==='agenda-board'?'agenda':'list');if(target==='kanban-board'){setSelectedId('mariana');update('mariana',c=>({...c,stage:'Prospecção'}));setPanelOpen(false);setMobileView('chat');return}if(target==='agenda-board'){setPanelOpen(false);setMobileView('chat');return}setSelectedId('ana');setFilter('Todas');setSearch('');if(step===0)setSelectedId('ana');if(target.startsWith('tab-')||['appointments','tasks','classification','temperature','attendance','notes'].includes(target)){setPanelOpen(true);setMobileView('client');if(target.startsWith('tab-'))setTab(target.slice(4) as DemoTab)}else if(['chat','team-header','transfer-demo','history'].includes(target)||target.endsWith('-action')){setPanelOpen(true);setMobileView('chat')}else{setMobileView('list')}}
- useEffect(()=>{const timer=window.setTimeout(()=>{if(!autoStarted.current){setPaused(window.matchMedia('(prefers-reduced-motion: reduce)').matches);jump(0)}},10000);return()=>clearTimeout(timer)},[])
+ const jump=(step:number)=>{setGuideStep(step);setModal(null);setGuideActive(true);const target=initialTour[step].target;setView(target==='kanban-board'?'kanban':target==='agenda-board'?'agenda':'list');if(target==='kanban-board'){setSelectedId('mariana');update('mariana',c=>({...c,stage:'Prospecção'}));setPanelOpen(false);setMobileView('chat');return}if(target==='agenda-board'){setPanelOpen(false);setMobileView('chat');return}setSelectedId('ana');setFilter('Todas');setSearch('');if(step===0)setSelectedId('ana');if(target.startsWith('tab-')||['appointments','tasks','classification','temperature','attendance','notes'].includes(target)){setPanelOpen(true);setMobileView('client');if(target.startsWith('tab-'))setTab(target.slice(4) as DemoTab)}else if(['chat','team-header','transfer-demo','history'].includes(target)||target.endsWith('-action')){setPanelOpen(true);setMobileView('chat')}else{setMobileView('list')}}
+ // Somente um convite por visita: o tempo e a rolagem nunca iniciam o guia.
+ const startGuide=()=>{
+   dismissInvite()
+   setPaused(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+   jump(0)
+ }
+ useEffect(()=>{
+   let timer:number|undefined
+   let triggered=false
+   const cleanup=()=>{
+     if(timer!==undefined)window.clearTimeout(timer)
+     window.removeEventListener('scroll',onScroll)
+   }
+   const offerInvite=()=>{
+     if(triggered)return
+     triggered=true
+     cleanup()
+     if(!inviteHandled.current)setInviteReady(true)
+   }
+   const onScroll=()=>{
+     if(window.scrollY>=350)offerInvite()
+   }
+   timer=window.setTimeout(offerInvite,10000)
+   window.addEventListener('scroll',onScroll,{passive:true})
+   onScroll()
+   return cleanup
+ },[])
+ useEffect(()=>{
+   if(!inviteVisible)return
+   const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')dismissInvite()}
+   document.addEventListener('keydown',onKey)
+   return()=>document.removeEventListener('keydown',onKey)
+ },[inviteVisible,dismissInvite])
  useEffect(()=>{if(!guideActive)return;const el=guideFrame.current;if(!el)return;const r=el.getBoundingClientRect();const top=Math.max(0,window.scrollY+r.top-96);window.scrollTo({top,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})},[guideActive])
  useEffect(()=>{if(!guideActive||paused||initialTour[guideStep].target!=='transfer-demo')return;const timer=window.setTimeout(()=>{const c=contacts.find(c=>c.id==='ana');if(c&&c.owner!=='Rafael')transfer(c.id,c.owner,'Rafael')},2500);return()=>clearTimeout(timer)},[guideActive,paused,guideStep])
  useEffect(()=>{if(!guideActive||paused||initialTour[guideStep].target!=='kanban-board')return;const timer=window.setTimeout(()=>{update('mariana',c=>({...c,stage:'Negociação'}))},2400);return()=>clearTimeout(timer)},[guideActive,paused,guideStep])
@@ -243,14 +282,14 @@ export default function WhatsAppDemo(){
  useEffect(()=>{if(!guideActive)return;const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setGuideActive(false)};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[guideActive])
  const latestFor=(id:string)=>appointments.filter(a=>a.contactId===id&&!a.done).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]
  const upcoming=[...appointments].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
- const goView=(v:View)=>{autoStarted.current=true;setView(v);setGuideActive(false)}
+ const goView=(v:View)=>{dismissInvite();setView(v);setGuideActive(false)}
  return <section ref={demoRef} id="demo-interativa" className="relative scroll-mt-16 bg-[#07162f] pb-20 pt-28 text-white sm:pb-28 sm:pt-32">
   <div className="relative mx-auto max-w-[1600px] px-3 sm:px-6">
    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-16 h-[620px] overflow-hidden"><div className="absolute -left-28 top-0 h-80 w-80 rounded-full bg-blue-500/20 blur-[110px]"/><div className="absolute -right-24 top-20 h-96 w-96 rounded-full bg-cyan-500/10 blur-[130px]"/></div>
    <div id="inicio" className="relative mb-8 scroll-mt-24 text-center"><span className="inline-flex items-center gap-2 rounded-full border border-sky-300/20 bg-white/10 px-4 py-2 text-[10px] font-extrabold uppercase tracking-[.18em] text-sky-200"><span className="h-2 w-2 rounded-full bg-emerald-400"/> Experiência interativa · 100% demonstrativa</span><h1 className="mx-auto mt-6 max-w-5xl text-4xl font-black leading-[1.04] tracking-[-.05em] text-white sm:text-6xl lg:text-7xl">Quer o WhatsApp da sua corretora <span className="bg-gradient-to-r from-sky-300 via-blue-400 to-indigo-300 bg-clip-text text-transparent">assim?</span></h1><p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">Uma conversa pode movimentar sua corretora inteira. Responda, organize negócios e explore o cliente 360° <strong className="font-semibold text-white">agora mesmo, sem cadastro.</strong></p><p className="mt-3 text-xs text-sky-300">↓ Esta não é uma imagem. Clique e experimente.</p></div>
-   <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 p-3 shadow-lg backdrop-blur-md"><div className="flex items-center gap-2"><Sparkles size={17} className="text-sky-300"/><span className="text-xs font-extrabold text-white">Explore o SeguroCRM por dentro</span><span className="hidden text-[11px] text-slate-300 sm:inline">Navegue livremente ou siga a visita guiada.</span></div><div className="flex gap-2"><button className={`${btn} border-blue-300 text-blue-700`} onClick={()=>{setPaused(false);jump(0)}}>Iniciar visita guiada</button><button className={btn} onClick={reset}><RotateCcw size={13} className="mr-1 inline"/> Reiniciar</button></div></div>
+   <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-white/10 p-3 shadow-lg backdrop-blur-md"><div className="flex items-center gap-2"><Sparkles size={17} className="text-sky-300"/><span className="text-xs font-extrabold text-white">Explore o SeguroCRM por dentro</span><span className="hidden text-[11px] text-slate-300 sm:inline">Navegue livremente ou siga a visita guiada.</span></div><div className="flex gap-2"><button className={`${btn} border-blue-300 text-blue-700`} type="button" onClick={startGuide}>Iniciar visita guiada</button><button className={btn} onClick={reset}><RotateCcw size={13} className="mr-1 inline"/> Reiniciar</button></div></div>
    {notice&&!guideActive&&<div role="status" className="mb-2 flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-xs text-blue-700"><span>{notice}</span><button aria-label="Fechar aviso" onClick={()=>setNotice('')}><X size={14}/></button></div>}
-   <div ref={guideFrame} className="relative flex h-[min(74dvh,700px)] min-h-[380px] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-800 shadow-[0_25px_70px_-35px_rgba(11,43,88,.28)] sm:h-[min(745px,calc(100dvh-115px))] sm:min-h-0">
+   <div ref={guideFrame} onPointerDownCapture={dismissInvite} onFocusCapture={dismissInvite} className="relative flex h-[min(74dvh,700px)] min-h-[380px] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-800 shadow-[0_25px_70px_-35px_rgba(11,43,88,.28)] sm:h-[min(745px,calc(100dvh-115px))] sm:min-h-0">
     <aside data-demo-guide="list" className={`${mobileView==='list'?'flex':'hidden'} w-full shrink-0 flex-col border-r border-slate-200 bg-white md:flex md:w-[290px] xl:w-[310px]`}>
      <div className="border-b p-3 text-slate-800"><button className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 p-3 text-xs font-bold text-white hover:bg-emerald-700" onClick={()=>setModal('new')}><MessageCirclePlus size={16}/> Novo contato</button></div>
      <div className="border-b p-3"><div className="mb-3 flex items-center justify-between"><div><strong className="text-sm text-slate-800">Conversas</strong><p className="text-[10px] text-slate-400">{contacts.length} contatos demonstrativos</p></div><div data-demo-guide="views" className="flex gap-1"><button title="Lista de conversas" aria-pressed={view==='list'} className={`${iconBtn} ${view==='list'?'border-blue-300 bg-blue-50 text-blue-700':''}`} onClick={()=>goView('list')}><Menu size={15}/></button><button title="Compromissos da agenda" aria-pressed={view==='agenda'} className={`${iconBtn} ${view==='agenda'?'border-blue-300 bg-blue-50 text-blue-700':''}`} onClick={()=>goView('agenda')}><CalendarDays size={15}/></button><button title="Kanban de conversas" aria-pressed={view==='kanban'} className={`${iconBtn} ${view==='kanban'?'border-blue-300 bg-blue-50 text-blue-700':''}`} onClick={()=>goView('kanban')}><SlidersHorizontal size={15}/></button></div></div><div className="flex items-center gap-2 rounded-lg border bg-slate-50 px-2"><Search size={14} className="text-slate-400"/><input aria-label="Pesquisar conversa" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar conversa..." className="h-9 min-w-0 flex-1 bg-transparent text-xs outline-none"/></div><div className="mt-3 flex gap-2 overflow-x-auto">{(['Todas','Minhas','Sem dono','Encerradas'] as Filter[]).map(f=><button key={f} onClick={()=>setFilter(f)} className={`shrink-0 border-b-2 px-1 py-1 text-[10px] font-bold ${filter===f?'border-blue-600 text-blue-600':'border-transparent text-slate-400'}`}>{f}</button>)}</div></div>
@@ -281,6 +320,22 @@ export default function WhatsAppDemo(){
    </div>
    <p className="mt-3 text-center text-[11px] text-slate-400">Demonstração local com informações inventadas: mensagens, ligações, documentos e agenda nunca acessam sistemas reais.</p><div className="mt-6 text-center"><a href="#planos" className="inline-flex items-center gap-2 rounded-xl bg-white px-7 py-3.5 text-sm font-extrabold text-[#07162f] shadow-lg shadow-blue-950/20 transition hover:bg-sky-100">Quero o SeguroCRM na minha corretora <ArrowRight size={16}/></a></div>
   </div>
+  {inviteVisible&&(
+   <aside aria-label="Convite para visita guiada" className="fixed inset-x-3 bottom-24 z-50 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl border border-blue-100 bg-white p-4 text-slate-800 shadow-[0_12px_44px_rgba(7,22,47,.24)] sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-[370px] sm:p-5">
+    <div className="flex items-start gap-3">
+     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><MessageCircle size={23} aria-hidden="true"/></span>
+     <div className="min-w-0 flex-1">
+      <h2 className="text-base font-extrabold leading-snug text-[#07162f]">Quer ver como seu WhatsApp vai funcionar?</h2>
+      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">Conheça na prática os recursos do WhatsApp integrado ao SeguroCRM, sem precisar de cadastro.</p>
+     </div>
+     <button type="button" aria-label="Fechar convite" onClick={dismissInvite} className="shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"><X size={18}/></button>
+    </div>
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+     <button type="button" onClick={startGuide} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"><Play size={16} aria-hidden="true"/> Sim, quero ver</button>
+     <button type="button" onClick={dismissInvite} className="min-h-11 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500">Agora não</button>
+    </div>
+   </aside>
+  )}
   {guideActive&&<div className="fixed inset-0 z-[110]" role="dialog" aria-modal="true" aria-label="Visita guiada">{!guideRect&&<div className="absolute inset-0 bg-slate-950/60"/>}<div className="absolute inset-0" onClick={()=>setGuideActive(false)}/>{guideRect&&<div className="pointer-events-none fixed rounded-xl transition-[top,left,width,height] duration-200 motion-reduce:transition-none border-[3px] border-sky-400 shadow-[0_0_0_9999px_rgba(2,6,23,0.65),0_0_24px_rgba(56,189,248,.8)]" style={{top:Math.max(0,guideRect.top-5),left:Math.max(0,guideRect.left-5),width:guideRect.width+10,height:guideRect.height+10}}/>}<div className="fixed w-[min(420px,calc(100vw-28px))] rounded-2xl border border-blue-200 bg-white p-4 text-slate-800 shadow-2xl sm:p-5" style={{...{bottom:16},...(window.innerWidth>=900&&guideRect&&guideRect.left>window.innerWidth/2?{left:24}:window.innerWidth>=900&&guideRect&&guideRect.left+guideRect.width<window.innerWidth/2?{right:24}:{left:'50%',transform:'translateX(-50%)'})}}><div className="mb-2 flex items-center justify-between"><span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600">Visita guiada · {guideStep+1}/{initialTour.length}</span><button className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar guia" onClick={()=>setGuideActive(false)}><X size={18}/></button></div><h3 className="text-lg font-black text-slate-900">{initialTour[guideStep].title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{initialTour[guideStep].desc}</p><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-blue-600 transition-all" style={{width:`${(guideStep+1)/initialTour.length*100}%`}}/></div><div className="mt-4 flex flex-wrap items-center justify-between gap-2"><button className={btn} onClick={()=>setPaused(v=>!v)}>{paused?'Continuar':'Pausar'}</button><button className={btn} onClick={()=>setGuideActive(false)}>Experimentar agora</button><button className={btn} disabled={guideStep===0} onClick={()=>jump(guideStep-1)}>Anterior</button><button className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white" onClick={()=>guideStep===initialTour.length-1?setGuideActive(false):jump(guideStep+1)}>{guideStep===initialTour.length-1?'Explorar livremente':'Próxima etapa'}</button></div></div></div>}
   {modal&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3" onMouseDown={e=>{if(e.target===e.currentTarget){if(callActive)finishCall();else setModal(null)}}}><div role="dialog" aria-modal="true" aria-label="Ação demonstrativa" className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl bg-white p-4 text-slate-800 shadow-2xl sm:p-5"><div className="mb-4 flex justify-between"><h3 className="text-base font-black text-slate-900">{({new:'Novo contato',task:'Nova tarefa',appointment:'Agendar compromisso','appointment-detail':'Detalhes do compromisso',documents:'Documentos do cliente','document-detail':'Documento demonstrativo',call:'Ligação WhatsApp',ramal:'Ramal de atendimento',attachment:'Compartilhar conteúdo','client-detail':'Cadastro do cliente',share:'Compartilhar contato'} as Record<Exclude<Modal,null>,string>)[modal]}</h3><button aria-label="Fechar modal" className="rounded-lg p-1 text-slate-500 hover:bg-slate-100" onClick={()=>{if(callActive)finishCall();else setModal(null)}}><X size={19}/></button></div>
    {modal==='new'&&<form onSubmit={newContact} className="space-y-3"><label className="block text-xs">Nome<input required value={newName} onChange={e=>setNewName(e.target.value)} className="mt-1 w-full rounded-lg border p-3" placeholder="Nome fictício"/></label><label className="block text-xs">Telefone<input required value={newPhone} onChange={e=>setNewPhone(e.target.value)} className="mt-1 w-full rounded-lg border p-3" placeholder="(48) 99999-9999"/></label><button className="w-full rounded-lg bg-emerald-600 p-3 text-sm font-bold text-white">Criar contato</button></form>}

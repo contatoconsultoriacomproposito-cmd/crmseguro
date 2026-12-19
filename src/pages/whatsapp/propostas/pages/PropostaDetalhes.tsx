@@ -711,8 +711,8 @@ export default function PropostaDetalhes() {
 
   const abrirEmissaoContrato = useCallback(
     async (contrato: ContratoResumo) => {
-      if (!podeEmitirApolice || !userProfile ||
-        (userProfile.tipo_usuario === "CORRETOR" && contrato.corretor_id !== userProfile.id)) return;
+      // A permissão issue já considera o escopo da proposta; a RPC valida a operação.
+      if (!podeEmitirApolice || !userProfile) return;
       setContratoAnteriorEmissao(null);
       setContratoParaEmitir(contrato);
 
@@ -2740,7 +2740,6 @@ useEffect(() => {
                           </span>
 
                           {podeEmitirApolice &&
-                            podeOperarContrato(contrato) &&
                             contrato.status === "AGUARDANDO_EMISSAO" && (
                             <button
                               type="button"

@@ -384,7 +384,7 @@ export default function HomePage() {
       ================================================== */}
 
       {/* A demonstração é a primeira seção visível da homepage. */}
-      <WhatsAppDemo />
+      <WhatsAppDemo suppressInvite={isMenuOpen || isLoginOpen || isFreeTrialModalOpen} />
 
       {/* Nova jornada comercial: artes, explicações e exploração de recursos */}
       <SeguroCRMStoryFlow />
