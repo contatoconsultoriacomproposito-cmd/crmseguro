@@ -9,6 +9,7 @@ import type {
   ComissaoPagamento,
   ComissaoPagamentoComSituacao,
   ComissaoPagamentoFinanceiro,
+  MeuRepasseFinanceiro,
   ComissaoRecebimento,
   ComissaoRecebimentoComSituacao,
   ResumoPagamentosComissao,
@@ -329,6 +330,95 @@ async function aplicarFinanceiroContasPagar(
       situacao,
     };
   });
+}
+
+/** A autorização e os valores são validados no servidor para cada provisão. */
+async function aplicarFinanceiroMeusRepasses(
+  pagamentos: ComissaoPagamento[]
+): Promise<ComissaoPagamentoComSituacao[]> {
+  const mapa = new Map<string, MeuRepasseFinanceiro>();
+  const ids = idsUnicos(pagamentos.map(p => p.id));
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.rpc("crm_comissoes_meus_repasses_v1", {
+      p_pagamento_ids: ids.slice(i, i + 100),
+    });
+    if (error) throw new Error(error.message);
+    for (const row of (data ?? []) as MeuRepasseFinanceiro[]) {
+      mapa.set(row.pagamento_comissao_id, {
+        ...row,
+        valor_previsto: normalizarNumero(row.valor_previsto),
+        valor_baixado: row.valor_baixado == null ? null : normalizarNumero(row.valor_baixado),
+        valor_pago: row.valor_pago == null ? null : normalizarNumero(row.valor_pago),
+        saldo_pendente: row.saldo_pendente == null ? null : normalizarNumero(row.saldo_pendente),
+        quantidade_baixas: normalizarNumero(row.quantidade_baixas),
+      });
+    }
+  }
+  return pagamentos.flatMap(p => {
+    const r = mapa.get(p.id);
+    // Ausência de resposta significa ausência de autorização, não ausência de vínculo.
+    if (!r || r.split_id !== p.split_id) return [];
+    const status: ComissaoPagamento["status"] = r.integrado_contas_pagar
+      ? (r.status_financeiro === "PAGA" ? "PAGA" : r.status_financeiro === "CANCELADA" ? "CANCELADA" : "PENDENTE")
+      : (p.status === "CANCELADA" ? "CANCELADA" : "PENDENTE");
+    const pagamento: ComissaoPagamento = {
+      ...p, status, valor_previsto: r.valor_previsto,
+      valor_pago: r.valor_pago, data_prevista: r.data_vencimento ?? p.data_prevista,
+      data_pagamento: r.ultima_data_pagamento, pago_por_id: null, pago_em: null,
+    };
+    const situacao: ComissaoPagamentoComSituacao["situacao"] =
+      !r.integrado_contas_pagar ? (status === "CANCELADA" ? "CANCELADA" : "NAO_INTEGRADO")
+      : status === "PAGA" || status === "CANCELADA" ? status
+      : r.status_financeiro === "PARCIAL" ? "PARCIAL" : situacaoTemporalPagamento(pagamento);
+    return [{ ...pagamento, situacao, repasse_financeiro: r }];
+  });
+}
+
+/** Saldo usa valor baixado; dinheiro efetivamente repassado usa valor_pago. */
+function calcularResumoMeusPagamentos(pagamentos: ComissaoPagamentoComSituacao[]): ResumoPagamentosComissao {
+  const resumo: ResumoPagamentosComissao = {
+    valor_total_previsto: 0, valor_pago: 0, valor_pendente: 0,
+    valor_a_pagar: 0, valor_vence_hoje: 0, valor_atrasado: 0, valor_cancelado: 0,
+    quantidade_total: pagamentos.length, quantidade_pagas: 0, quantidade_pendentes: 0,
+    quantidade_canceladas: 0, valor_baixado: 0, valor_sem_vinculo: 0, quantidade_sem_vinculo: 0,
+  };
+  for (const p of pagamentos) {
+    const r = p.repasse_financeiro;
+    resumo.valor_total_previsto += p.valor_previsto;
+    if (p.situacao === "CANCELADA") {
+      resumo.quantidade_canceladas++;
+      resumo.valor_cancelado += p.valor_previsto;
+      continue;
+    }
+    if (!r?.integrado_contas_pagar) {
+      resumo.valor_sem_vinculo = (resumo.valor_sem_vinculo ?? 0) + p.valor_previsto;
+      resumo.quantidade_sem_vinculo = (resumo.quantidade_sem_vinculo ?? 0) + 1;
+      continue;
+    }
+    resumo.valor_pago += r.valor_pago ?? 0;
+    resumo.valor_baixado = (resumo.valor_baixado ?? 0) + (r.valor_baixado ?? 0);
+    if (p.situacao === "PAGA") resumo.quantidade_pagas++;
+    else resumo.quantidade_pendentes++;
+    const saldo = r.saldo_pendente ?? 0;
+    resumo.valor_pendente += saldo;
+    // Para classificar o saldo restante pela data, não usar o valor parcial.
+    const temporal = situacaoTemporalPagamento({ ...p, valor_pago: 0 });
+    if (temporal === "ATRASADA") resumo.valor_atrasado += saldo;
+    else if (temporal === "VENCE_HOJE") resumo.valor_vence_hoje += saldo;
+    else resumo.valor_a_pagar += saldo;
+  }
+  return {
+    ...resumo,
+    valor_total_previsto: arredondarMoeda(resumo.valor_total_previsto),
+    valor_pago: arredondarMoeda(resumo.valor_pago),
+    valor_pendente: arredondarMoeda(resumo.valor_pendente),
+    valor_a_pagar: arredondarMoeda(resumo.valor_a_pagar),
+    valor_vence_hoje: arredondarMoeda(resumo.valor_vence_hoje),
+    valor_atrasado: arredondarMoeda(resumo.valor_atrasado),
+    valor_cancelado: arredondarMoeda(resumo.valor_cancelado),
+    valor_baixado: arredondarMoeda(resumo.valor_baixado ?? 0),
+    valor_sem_vinculo: arredondarMoeda(resumo.valor_sem_vinculo ?? 0),
+  };
 }
 
 function calcularResumoPagamentosIntegrado(
@@ -1003,7 +1093,8 @@ export async function buscarComissaoContratoDetalhada(
 }
 
 export async function buscarMinhasComissoesCorretor(
-  filtros: FiltrosComissoes = {}
+  filtros: FiltrosComissoes = {},
+  incluirTodos = false
 ): Promise<ResultadoBuscaMinhasComissoesCorretor> {
   try {
     const perfil = await buscarPerfilAtualComissao();
@@ -1042,6 +1133,15 @@ export async function buscarMinhasComissoesCorretor(
       return resultadoVazio;
     }
 
+    if (!perfil.corretora_id) throw new Error("Corretor sem corretora vinculada.");
+    const [own, full] = await Promise.all([
+      supabase.rpc("crm_escopo_permissao", { p_recurso: "operacoes.comissoes", p_acao: "read_own" }),
+      supabase.rpc("crm_escopo_permissao", { p_recurso: "operacoes.comissoes", p_acao: "read_full" }),
+    ]);
+    if (own.error || full.error) throw new Error(own.error?.message ?? full.error?.message);
+    const podeOutrosResponsaveis = ["own", "tenant"].includes(String(own.data)) || full.data === "tenant";
+    if (!podeOutrosResponsaveis && full.data !== "own") throw new Error("Sem permissão para consultar comissões.");
+
     /*
      * O CORRETOR parte exclusivamente dos próprios splits.
      * Não consultamos crm_comissoes aqui.
@@ -1051,7 +1151,8 @@ export async function buscarMinhasComissoesCorretor(
         .from("crm_comissao_splits")
         .select("*")
         .eq("usuario_id", perfil.id)
-        .eq("tipo_participante", "CORRETOR")
+        .eq("corretora_id", perfil.corretora_id)
+        .in("tipo_participante", ["CORRETOR", "SUPERVISOR"])
         .eq("residual_corretora", false)
         .order("created_at", {
           ascending: false,
@@ -1150,21 +1251,17 @@ export async function buscarMinhasComissoesCorretor(
         []) as ComissaoPagamento[];
 
     const pagamentos =
-      await aplicarFinanceiroContasPagar(
+      await aplicarFinanceiroMeusRepasses(
         pagamentosBrutos
       );
 
-    /*
-     * Segunda barreira:
-     * mesmo que o RLS já proteja, só aceitamos contratos
-     * efetivamente pertencentes ao corretor autenticado.
-     */
+    // RLS dos contratos permanece intacta. A participação própria pode
+    // existir mesmo quando os dados comerciais do contrato estão restritos.
     const contratosPermitidos =
       contratos.filter(
         (contrato) =>
-          contrato.corretor_id === perfil.id &&
-          contrato.corretora_id ===
-            perfil.corretora_id
+          contrato.corretora_id === perfil.corretora_id &&
+          (podeOutrosResponsaveis || contrato.corretor_id === perfil.id)
       );
 
     const mapaContratos = new Map(
@@ -1221,14 +1318,14 @@ export async function buscarMinhasComissoesCorretor(
 
     let itens: ItemMinhaComissaoCorretor[] =
       splits.flatMap((split) => {
-        const contrato =
-          mapaContratos.get(
-            split.contrato_id
-          );
-
-        if (!contrato) {
-          return [];
-        }
+        const contratoVisivel = mapaContratos.get(split.contrato_id);
+        if (!contratoVisivel && !podeOutrosResponsaveis) return [];
+        // Não amplia acesso a apólice, cliente, produto ou valores do contrato.
+        const contrato: ContratoComissaoDb = contratoVisivel ?? {
+          id: split.contrato_id, corretora_id: split.corretora_id, corretor_id: "",
+          crm_pessoa_id: null, crm_empresa_id: null, produto_id: "", seguradora_id: "",
+          numero_apolice: null, data_venda: null, valor_aceito: 0, valor_atual: 0, status: "RESTRITO",
+        };
 
         const pessoa =
           contrato.crm_pessoa_id
@@ -1279,6 +1376,7 @@ export async function buscarMinhasComissoesCorretor(
         return [
           {
             split,
+            dados_contrato_restritos: !contratoVisivel,
 
             contrato: {
               id: contrato.id,
@@ -1323,7 +1421,7 @@ export async function buscarMinhasComissoesCorretor(
               pagamentosSplit,
 
             resumo_pagamentos:
-              calcularResumoPagamentosIntegrado(
+              calcularResumoMeusPagamentos(
                 pagamentosSplit
               ),
           },
@@ -1423,6 +1521,9 @@ export async function buscarMinhasComissoesCorretor(
      */
 
     const resumo: ResumoMinhasComissoesCorretor = {
+      valor_baixado: arredondarMoeda(itens.reduce((v,i) => v + (i.resumo_pagamentos.valor_baixado ?? 0), 0)),
+      valor_sem_vinculo: arredondarMoeda(itens.reduce((v,i) => v + (i.resumo_pagamentos.valor_sem_vinculo ?? 0), 0)),
+      quantidade_sem_vinculo: itens.reduce((v,i) => v + (i.resumo_pagamentos.quantidade_sem_vinculo ?? 0), 0),
       valor_bruto: arredondarMoeda(
         itens.reduce(
           (total, item) =>
@@ -1531,7 +1632,7 @@ export async function buscarMinhasComissoesCorretor(
       );
 
     return {
-      itens: itensPaginados,
+      itens: incluirTodos ? itens : itensPaginados,
       resumo,
       total,
       pagina,
@@ -1622,7 +1723,7 @@ export async function buscarMeusPagamentosComissao(): Promise<
       return pagamento as ComissaoPagamento;
     });
 
-  return aplicarFinanceiroContasPagar(
+  return aplicarFinanceiroMeusRepasses(
     pagamentos
   );
 }

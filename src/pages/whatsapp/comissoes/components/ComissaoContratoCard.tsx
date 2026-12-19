@@ -158,14 +158,14 @@ export default function ComissaoContratoCard({
 
                   <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">
                     {formatarMoedaComissao(
-                      resumo_pagamentos.valor_a_pagar
+                      resumo_pagamentos.valor_pendente
                     )}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-sm text-slate-500 dark:text-slate-400">
-                    Pago
+                    Repassado
                   </span>
 
                   <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
@@ -174,6 +174,10 @@ export default function ComissaoContratoCard({
                     )}
                   </span>
                 </div>
+                {(resumo_pagamentos.quantidade_sem_vinculo ?? 0) > 0 && <div className="flex items-center justify-between gap-4 text-sm text-amber-700 dark:text-amber-400">
+                  <span>Sem vínculo financeiro</span>
+                  <span>{formatarMoedaComissao(resumo_pagamentos.valor_sem_vinculo ?? 0)}</span>
+                </div>}
               </div>
             </div>
           </div>

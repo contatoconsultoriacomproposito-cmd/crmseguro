@@ -44,7 +44,8 @@ export type SituacaoPagamentoComissao =
   | "ATRASADA"
   | "PARCIAL"
   | "PAGA"
-  | "CANCELADA";
+  | "CANCELADA"
+  | "NAO_INTEGRADO";
 
 export type SituacaoFinanceiraPagamentoComissao =
   | "NAO_INTEGRADO"
@@ -310,9 +311,25 @@ export interface ComissaoPagamentoFinanceiro {
   updated_at: string;
 }
 
+/** Dados da consulta pessoal, sem acesso ao lançamento financeiro completo. */
+export interface MeuRepasseFinanceiro {
+  pagamento_comissao_id: string;
+  split_id: string;
+  integrado_contas_pagar: boolean;
+  status_financeiro: "NAO_INTEGRADO" | "PENDENTE" | "PARCIAL" | "PAGA" | "CANCELADA";
+  valor_previsto: number;
+  valor_baixado: number | null;
+  valor_pago: number | null;
+  saldo_pendente: number | null;
+  quantidade_baixas: number;
+  ultima_data_pagamento: string | null;
+  data_vencimento: string | null;
+}
+
 export interface ComissaoPagamentoComSituacao
   extends ComissaoPagamento {
   situacao: SituacaoPagamentoComissao;
+  repasse_financeiro?: MeuRepasseFinanceiro;
 }
 
 export interface ComissaoMovimentacao {
@@ -433,6 +450,10 @@ export interface ResumoRecebimentosComissao {
 }
 
 export interface ResumoPagamentosComissao {
+  /** Presentes na visão pessoal: valores sem vínculo ficam fora do saldo verificável. */
+  valor_baixado?: number;
+  valor_sem_vinculo?: number;
+  quantidade_sem_vinculo?: number;
   valor_total_previsto: number;
   valor_pago: number;
   valor_pendente: number;
@@ -619,6 +640,7 @@ export interface ResultadoBuscaComissoesGeral {
 }
 
 export interface ItemMinhaComissaoCorretor {
+  dados_contrato_restritos?: boolean;
   split: ComissaoSplit;
 
   contrato: {
@@ -649,6 +671,9 @@ export interface ItemMinhaComissaoCorretor {
 }
 
 export interface ResumoMinhasComissoesCorretor {
+  valor_baixado?: number;
+  valor_sem_vinculo?: number;
+  quantidade_sem_vinculo?: number;
   valor_bruto: number;
   valor_deducoes: number;
   valor_liquido: number;
