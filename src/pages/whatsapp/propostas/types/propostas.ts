@@ -35,6 +35,82 @@ export function periodicidadeRenovavel(valor: unknown): boolean {
   return valor === 'ANUAL' || valor === 'PERSONALIZADO';
 }
 
+/** Data civil de São Paulo, igual à comparação das RPCs (fim de vigência hoje ainda não venceu). */
+export function dataCivilSaoPaulo(agora = new Date(), deslocamentoDias = 0): string {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(agora);
+  const valor = (tipo: string) => partes.find(parte => parte.type === tipo)?.value ?? '';
+  const data = new Date(`${valor('year')}-${valor('month')}-${valor('day')}T00:00:00Z`);
+  data.setUTCDate(data.getUTCDate() + deslocamentoDias);
+  return data.toISOString().slice(0, 10);
+}
+
+export function vigenciaVencida(fim: string | null | undefined, hoje = dataCivilSaoPaulo()): boolean {
+  return typeof fim === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fim) && fim < hoje;
+}
+
+export interface SituacaoContrato {
+  contrato_id: string;
+  status_visual: string;
+  possui_renovacao_concluida: boolean;
+  possui_renovacao_aberta: boolean;
+  possui_sucessor: boolean;
+}
+
+export const MOTIVOS_CANCELAMENTO_CONTRATO = {
+  SOLICITACAO_CLIENTE: 'Solicitação do cliente',
+  FALTA_PAGAMENTO: 'Falta de pagamento',
+  CANCELAMENTO_SEGURADORA: 'Cancelamento pela seguradora',
+  SUBSTITUICAO_SEGURO: 'Substituição por outro seguro',
+  OUTROS: 'Outros motivos',
+} as const;
+
+export type MotivoCancelamentoContrato = keyof typeof MOTIVOS_CANCELAMENTO_CONTRATO;
+
+export interface CancelarContratoPayload {
+  contrato_id: string;
+  data_cancelamento: string;
+  motivo: MotivoCancelamentoContrato;
+  observacoes?: string;
+}
+
+type ContratoParaRenovacao = {
+  status: string;
+  periodicidade: unknown;
+  fim_vigencia: string | null;
+  possui_renovacao_concluida?: boolean;
+};
+
+export function contratoElegivelRenovacao(contrato: ContratoParaRenovacao, hoje = dataCivilSaoPaulo()): boolean {
+  return !contrato.possui_renovacao_concluida && periodicidadeRenovavel(contrato.periodicidade) && Boolean(contrato.fim_vigencia) &&
+    (contrato.status === 'ATIVO' || (contrato.status === 'ENCERRADO' && vigenciaVencida(contrato.fim_vigencia, hoje)));
+}
+
+export function acaoRenovacao(fim: string | null | undefined, hoje = dataCivilSaoPaulo()): 'renew' | 'renew_retroactive' {
+  return vigenciaVencida(fim, hoje) ? 'renew_retroactive' : 'renew';
+}
+
+/** Situação calculada pelo servidor; fallback evita presumir ausência de renovação. */
+export function statusExibicaoContrato(contrato: { status: string; fim_vigencia: string | null; periodicidade?: unknown; status_visual?: string }, hoje = dataCivilSaoPaulo()): string {
+  if (contrato.status === 'CANCELADO') return 'CANCELADO';
+  if (contrato.status_visual) return contrato.status_visual;
+  return contrato.status === 'ATIVO' && !periodicidadeSemFim(contrato.periodicidade) &&
+    vigenciaVencida(contrato.fim_vigencia, hoje) ? 'VENCIDO' : contrato.status;
+}
+
+export function podeRenovarContratoPorEscopo(
+  perfil: { id: string; tipo_usuario: string } | null | undefined,
+  contrato: ContratoParaRenovacao & { corretor_id: string },
+  escopo: string,
+  hoje = dataCivilSaoPaulo(),
+): boolean {
+  if (!perfil || !contratoElegivelRenovacao(contrato, hoje)) return false;
+  if (perfil.tipo_usuario === 'CORRETORA') return true;
+  return perfil.tipo_usuario === 'CORRETOR' &&
+    (escopo === 'tenant' || (escopo === 'own' && contrato.corretor_id === perfil.id));
+}
+
 export type TipoClienteProposta =
   | 'PF'
   | 'PJ';
@@ -141,6 +217,24 @@ export interface ContratoResumo {
   contrato_anterior_id:
     | string
     | null;
+
+  status_visual?: string;
+  possui_renovacao_concluida?: boolean;
+  possui_renovacao_aberta?: boolean;
+  possui_sucessor?: boolean;
+  data_cancelamento?: string | null;
+  motivo_cancelamento?: MotivoCancelamentoContrato | null;
+  observacoes_cancelamento?: string | null;
+  cancelado_por_id?: string | null;
+  cancelado_em?: string | null;
+}
+
+export function contratoElegivelCancelamento(contrato: ContratoResumo, hoje = dataCivilSaoPaulo()): boolean {
+  const statusElegivel = contrato.status === 'ATIVO' ||
+    (contrato.status === 'ENCERRADO' && periodicidadeRenovavel(contrato.periodicidade) && vigenciaVencida(contrato.fim_vigencia, hoje));
+  return statusElegivel && Boolean(contrato.numero_apolice?.trim() && contrato.inicio_vigencia && contrato.inicio_vigencia <= hoje) &&
+    Boolean(contrato.periodicidade && (periodicidadeSemFim(contrato.periodicidade) || (periodicidadeRenovavel(contrato.periodicidade) && contrato.fim_vigencia))) &&
+    !contrato.possui_renovacao_concluida && !contrato.possui_renovacao_aberta && !contrato.possui_sucessor;
 }
 
 
@@ -381,8 +475,34 @@ export interface Proposta {
  * ============================================================
  */
 
+export interface ResumoCancelamentoContratos {
+  situacao: 'NENHUM' | 'TOTAL' | 'PARCIAL' | 'INDETERMINADO';
+  quantidade: number;
+  data_efetiva: string | null;
+}
+
+/** Não confunde venda/proposta cancelada com contrato cancelado após a venda. */
+export function resumirCancelamentoContratos(
+  contratos: Array<{ status: string; data_cancelamento?: string | null }>,
+  itensContratados: number,
+): ResumoCancelamentoContratos {
+  const cancelados = contratos.filter(c => c.status === 'CANCELADO');
+  const quantidade = cancelados.length;
+  const situacao = quantidade === 0 ? 'NENHUM'
+    : quantidade < contratos.length ? 'PARCIAL'
+    : quantidade < itensContratados ? 'INDETERMINADO'
+    : 'TOTAL';
+  return {
+    situacao,
+    quantidade,
+    data_efetiva: quantidade === 1 ? cancelados[0].data_cancelamento ?? null : null,
+  };
+}
+
 export interface PropostaListaItem
   extends Proposta {
+
+  cancelamento_contratos: ResumoCancelamentoContratos;
 
   cliente_nome: string;
 
@@ -532,6 +652,12 @@ export interface FiltrosPropostas {
   produto_ids?:
     string[];
 
+  /** Periodicidades de contratos vinculados (OU entre valores). */
+  periodicidades?: PeriodicidadeContrato[];
+
+  /** Pelo menos um contrato cancelado, sem alterar o status comercial. */
+  somente_com_cancelamento?: boolean;
+
   /*
    * Intervalo da data efetiva
    * da venda.
@@ -551,11 +677,8 @@ export interface FiltrosPropostas {
    * Esses dados pertencem a
    * crm_contratos.
    *
-   * vigencia_inicio:
-   * compara com inicio_vigencia
-   *
-   * vigencia_fim:
-   * compara com fim_vigencia
+   * Ambos os limites comparam com fim_vigencia.
+   * Mensal e única não possuem data final.
    */
   vigencia_inicio?:
     string;
@@ -818,7 +941,10 @@ export interface ResultadoInicioRenovacao {
 }
 
 export interface ProdutoRenovacaoOrigem {
+  status_contrato?: StatusContrato;
   contrato_id: string;
+  corretor_id: string;
+  fim_vigencia: string | null;
 
   produto_id: string;
 

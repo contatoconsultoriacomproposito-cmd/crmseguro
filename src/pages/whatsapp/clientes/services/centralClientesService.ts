@@ -1,3 +1,4 @@
+import { dataCivilSaoPaulo } from "../../propostas/types/propostas"
 import { type AcessoClientes, podeCliente } from '../hooks/useAcessoClientes'
 import { supabase } from '../../../../lib/supabaseClient'
 import {
@@ -310,6 +311,7 @@ async function carregarProdutos(
           status
         `)
         .in('status', ['AGUARDANDO_EMISSAO', 'ATIVO'])
+        .or(`status.eq.AGUARDANDO_EMISSAO,fim_vigencia.is.null,fim_vigencia.gte.${dataCivilSaoPaulo()}`)
         .in('crm_pessoa_id', pessoas)
     )
   }
@@ -326,6 +328,7 @@ async function carregarProdutos(
           status
         `)
         .in('status', ['AGUARDANDO_EMISSAO', 'ATIVO'])
+        .or(`status.eq.AGUARDANDO_EMISSAO,fim_vigencia.is.null,fim_vigencia.gte.${dataCivilSaoPaulo()}`)
         .in('crm_empresa_id', empresas)
     )
   }
@@ -426,6 +429,7 @@ async function carregarVinculosProdutosCentral(
           .from('crm_contratos')
           .select('id, crm_pessoa_id, crm_empresa_id, produto_id')
           .in('status', ['AGUARDANDO_EMISSAO', 'ATIVO'])
+          .or(`status.eq.AGUARDANDO_EMISSAO,fim_vigencia.is.null,fim_vigencia.gte.${dataCivilSaoPaulo()}`)
           .in(campo, lote)
           .order('id', { ascending: true })
           .range(inicio, inicio + PAGINA_CONTRATOS - 1)

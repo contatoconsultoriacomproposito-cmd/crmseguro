@@ -1,9 +1,11 @@
-import { periodicidadeSemFim } from "../types/propostas";
+import { periodicidadeSemFim, resumirCancelamentoContratos } from "../types/propostas";
 import { supabase } from '../../../../lib/supabaseClient';
 import type {
   AtualizarPropostaItemPayload,
   AtualizarPropostaPayload,
   ContratoResumo,
+  CancelarContratoPayload,
+  SituacaoContrato,
   CriarPropostaItemPayload,
   CriarPropostaPayload,
   FecharPropostaPayload,
@@ -64,6 +66,8 @@ type ContratoListaRow = Pick<
   | 'proposta_id'
   | 'inicio_vigencia'
   | 'fim_vigencia'
+  | 'status'
+  | 'data_cancelamento'
 >;
 
 /**
@@ -487,238 +491,30 @@ export async function listarPropostas(
     filtros.produto_ids ?? [];
 
 
-  /*
-   * ============================================================
-   * FILTROS RELACIONAIS
-   * ============================================================
-   *
-   * Produto pertence a:
-   * crm_proposta_itens
-   *
-   * Vigência pertence a:
-   * crm_contratos
-   *
-   * Antes de consultar crm_propostas,
-   * identificamos os IDs compatíveis.
-   *
-   * Quando produto + vigência são
-   * utilizados juntos, fazemos a
-   * interseção entre as propostas.
-   */
+  const periodicidadesSelecionadas = filtros.periodicidades ?? [];
+  const filtrarFimVigencia = Boolean(filtros.vigencia_inicio || filtros.vigencia_fim);
 
-  const intersectarIds = (
-    atuais:
-      | Set<string>
-      | null,
-    novos:
-      string[],
-  ): Set<string> => {
-    const novoSet =
-      new Set(novos);
+  // Período de vencimento é aplicável apenas a contratos com fim definido.
+  const periodicidadesContrato = filtrarFimVigencia
+    ? (periodicidadesSelecionadas.length
+        ? periodicidadesSelecionadas
+        : (['ANUAL', 'PERSONALIZADO'] as PeriodicidadeContrato[])
+      ).filter(periodicidade => periodicidade === 'ANUAL' || periodicidade === 'PERSONALIZADO')
+    : periodicidadesSelecionadas;
 
-    if (
-      atuais === null
-    ) {
-      return novoSet;
-    }
-
-    return new Set(
-      Array.from(
-        atuais,
-      ).filter(
-        id =>
-          novoSet.has(id),
-      ),
-    );
-  };
-
-
-  let propostaIdsRelacionados:
-    | Set<string>
-    | null =
-    null;
-
-
-  /*
-   * ============================================================
-   * PRODUTOS
-   * ============================================================
-   *
-   * Vários produtos selecionados
-   * funcionam como OU:
-   *
-   * Produto A OU Produto B.
-   */
-
-  if (
-    produtosSelecionados.length >
-    0
-  ) {
-    const {
-      data,
-      error,
-    } = await supabase
-      .from('crm_proposta_itens')
-      .select('proposta_id')
-      .eq(
-        'corretora_id',
-        corretoraId,
-      )
-      .in(
-        'produto_id',
-        produtosSelecionados,
-      );
-
-    if (error) {
-      throw error;
-    }
-
-    const ids =
-      Array.from(
-        new Set(
-          (data ?? [])
-            .map(
-              item =>
-                item.proposta_id,
-            )
-            .filter(
-              (
-                id,
-              ): id is string =>
-                Boolean(id),
-            ),
-        ),
-      );
-
-    propostaIdsRelacionados =
-      intersectarIds(
-        propostaIdsRelacionados,
-        ids,
-      );
+  if (filtrarFimVigencia && periodicidadesContrato.length === 0) {
+    return { dados: [], total: 0, pagina, por_pagina: porPagina, total_paginas: 1 };
   }
 
-
-  /*
-   * ============================================================
-   * VIGÊNCIA
-   * ============================================================
-   *
-   * A proposta entra no resultado se
-   * possuir pelo menos um contrato cuja
-   * vigência intersecte o período
-   * selecionado.
-   *
-   * Exemplo:
-   *
-   * filtro 01/01 -> 31/01
-   *
-   * contrato 15/12 -> 15/01
-   *
-   * entra no resultado porque existe
-   * sobreposição.
-   */
-
-  if (
-  filtros.vigencia_inicio ||
-  filtros.vigencia_fim
-) {
-  let queryContratos =
-    supabase
-      .from('crm_contratos')
-      .select('proposta_id')
-      .eq(
-        'corretora_id',
-        corretoraId,
-      )
-      .in('periodicidade', ['ANUAL', 'PERSONALIZADO']);
-
-  /*
-   * Filtro de renovação:
-   * procura contratos pelo FIM da vigência.
-   *
-   * Exemplo:
-   * 01/01/2027 até 31/01/2027
-   *
-   * retorna contratos cujo
-   * fim_vigencia esteja dentro desse período.
-   */
-
-  if (
-    filtros.vigencia_inicio
-  ) {
-    queryContratos =
-      queryContratos.gte(
-        'fim_vigencia',
-        filtros.vigencia_inicio,
-      );
-  }
-
-  if (
-    filtros.vigencia_fim
-  ) {
-    queryContratos =
-      queryContratos.lte(
-        'fim_vigencia',
-        filtros.vigencia_fim,
-      );
-  }
-
-  const {
-    data,
-    error,
-  } =
-    await queryContratos;
-
-  if (error) {
-    throw error;
-  }
-
-  const ids =
-    Array.from(
-      new Set(
-        (data ?? [])
-          .map(
-            contrato =>
-              contrato.proposta_id,
-          )
-          .filter(
-            (
-              id,
-            ): id is string =>
-              Boolean(id),
-          ),
-      ),
-    );
-
-  propostaIdsRelacionados =
-    intersectarIds(
-      propostaIdsRelacionados,
-      ids,
-    );
-}
-
-
-  /*
-   * Se algum filtro relacional foi
-   * utilizado mas não encontrou nenhuma
-   * proposta, já podemos encerrar.
-   */
-
-  if (
-    propostaIdsRelacionados !==
-      null &&
-    propostaIdsRelacionados
-      .size === 0
-  ) {
-    return {
-      dados: [],
-      total: 0,
-      pagina,
-      por_pagina: porPagina,
-      total_paginas: 1,
-    };
-  }
-
+  // Embeds vazios com !inner filtram no servidor antes da paginação,
+  // sem transferir listas de IDs nem restringir os itens exibidos.
+  const filtrarContratos = filtrarFimVigencia || periodicidadesSelecionadas.length > 0 || Boolean(filtros.somente_com_cancelamento);
+  const filtroProdutoSelect = produtosSelecionados.length
+    ? ', filtro_produtos:crm_proposta_itens!inner()'
+    : '';
+  const filtroContratoSelect = filtrarContratos
+    ? ', filtro_contratos:crm_contratos!crm_contratos_proposta_id_fkey!inner()'
+    : '';
 
   /*
    * ============================================================
@@ -776,6 +572,8 @@ export async function listarPropostas(
                 descricao
               )
             )
+            ${filtroProdutoSelect}
+            ${filtroContratoSelect}
           `,
           {
             count: 'exact',
@@ -790,7 +588,8 @@ export async function listarPropostas(
           {
             ascending: false,
           },
-        );
+        )
+        .order('id', { ascending: false });
 
 
     /* Escopo own é obrigatório, independentemente dos filtros da tela. */
@@ -888,21 +687,28 @@ export async function listarPropostas(
     }
 
 
-    /*
-     * Resultado dos filtros relacionais
-     * de produto / vigência.
-     */
-    if (
-      propostaIdsRelacionados !==
-      null
-    ) {
-      query =
-        query.in(
-          'id',
-          Array.from(
-            propostaIdsRelacionados,
-          ),
-        );
+    if (produtosSelecionados.length > 0) {
+      query = query
+        .eq('filtro_produtos.corretora_id', corretoraId)
+        .in('filtro_produtos.produto_id', produtosSelecionados);
+    }
+
+    if (filtrarContratos) {
+      query = query.eq('filtro_contratos.corretora_id', corretoraId);
+      if (periodicidadesContrato.length > 0) {
+        query = query.in('filtro_contratos.periodicidade', periodicidadesContrato);
+      }
+      if (filtros.somente_com_cancelamento) {
+        query = query.eq('filtro_contratos.status', 'CANCELADO');
+      }
+
+      // Os critérios incidem sobre o mesmo contrato.
+      if (filtros.vigencia_inicio) {
+        query = query.gte('filtro_contratos.fim_vigencia', filtros.vigencia_inicio);
+      }
+      if (filtros.vigencia_fim) {
+        query = query.lte('filtro_contratos.fim_vigencia', filtros.vigencia_fim);
+      }
     }
 
     return query;
@@ -962,7 +768,9 @@ export async function listarPropostas(
         .select(`
           proposta_id,
           inicio_vigencia,
-          fim_vigencia
+          fim_vigencia,
+          status,
+          data_cancelamento
         `)
         .eq(
           'corretora_id',
@@ -1181,6 +989,11 @@ export async function listarPropostas(
                 : 0,
 
             produtos,
+
+            cancelamento_contratos: resumirCancelamentoContratos(
+              contratos,
+              (row.itens ?? []).filter(item => item.resultado === 'CONTRATADO').length,
+            ),
 
             vigencia_inicio:
               inicios[0] ??
@@ -1417,6 +1230,33 @@ export async function listarPropostas(
   };
 }
 
+/** Consulta somente os contratos carregados, em lotes limitados pela RPC. */
+export async function buscarSituacoesContratos(ids: string[]): Promise<Map<string, SituacaoContrato>> {
+  const resultado = new Map<string, SituacaoContrato>();
+  const unicos = [...new Set(ids.filter(Boolean))];
+  for (let inicio = 0; inicio < unicos.length; inicio += 500) {
+    const { data, error } = await supabase.rpc('crm_situacoes_contratos', {
+      p_contrato_ids: unicos.slice(inicio, inicio + 500),
+    });
+    if (error) throw error;
+    for (const item of (data ?? []) as SituacaoContrato[]) resultado.set(item.contrato_id, item);
+  }
+  return resultado;
+}
+
+export async function cancelarContrato(payload: CancelarContratoPayload): Promise<void> {
+  const { data, error } = await supabase.rpc('crm_cancelar_contrato', {
+    p_contrato_id: payload.contrato_id,
+    p_data_cancelamento: payload.data_cancelamento,
+    p_motivo: payload.motivo,
+    p_observacoes: payload.observacoes?.trim() || null,
+  });
+  if (error) throw error;
+  if (data?.sucesso !== true || data?.status !== 'CANCELADO') {
+    throw new Error('Não foi possível confirmar o cancelamento.');
+  }
+}
+
 async function buscarPropostaPorIdInterna(
   propostaId: string,
 ): Promise<PropostaDetalhada> {
@@ -1476,6 +1316,7 @@ async function buscarPropostaPorIdInterna(
     .order('created_at', { ascending: true });
 
   if (contratosError) throw contratosError;
+  const situacoes = await buscarSituacoesContratos((contratosData ?? []).map(c => c.id));
 
   return {
     ...proposta,
@@ -1486,6 +1327,7 @@ async function buscarPropostaPorIdInterna(
       .sort((a, b) => a.ordem - b.ordem),
     contratos: ((contratosData ?? []) as ContratoResumo[]).map((contrato) => ({
       ...contrato,
+      ...situacoes.get(contrato.id),
       valor_aceito: numero(contrato.valor_aceito),
       valor_atual: numero(contrato.valor_atual),
     })),
@@ -1903,7 +1745,7 @@ export async function fecharProposta(
       payload.data_venda ?? new Date().toISOString().slice(0, 10),
   });
 
-  if (error) throw error;
+  if (error) throw new Error(error.message || 'Não foi possível fechar a proposta.');
   if (!data) throw new Error('Fechamento da proposta não retornou resultado.');
 
   return data as ResultadoFechamentoProposta;
@@ -2189,7 +2031,7 @@ export async function iniciarRenovacaoContrato(
 
   // A autorização, a validação do contrato e a criação da proposta
   // são executadas atomicamente pela RPC no banco.
-  // A permissão "renew" é independente de "create".
+  // A RPC escolhe renew ou renew_retroactive pela vigência do contrato; ambas são independentes de create.
   const { data, error } = await supabase.rpc(
     'crm_iniciar_renovacao_contrato',
     {
@@ -2198,7 +2040,7 @@ export async function iniciarRenovacaoContrato(
     },
   );
 
-  if (error) throw error;
+  if (error) throw new Error(error.message || 'Não foi possível iniciar a renovação.');
 
   const resultado = data as {
     proposta_id?: string;
@@ -2271,6 +2113,9 @@ export async function buscarProdutoRenovacaoOrigem(
       id,
       corretora_id,
       produto_id,
+      corretor_id,
+      fim_vigencia,
+      status,
       produto:base_produtos (
         id,
         nome,
@@ -2312,6 +2157,9 @@ export async function buscarProdutoRenovacaoOrigem(
 
   return {
     contrato_id: contrato.id,
+    status_contrato: contrato.status,
+    corretor_id: contrato.corretor_id,
+    fim_vigencia: contrato.fim_vigencia ?? null,
     produto_id: contrato.produto_id,
     produto_nome:
       produto.nome || "Produto não identificado",

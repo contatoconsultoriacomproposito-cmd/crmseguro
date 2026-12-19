@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -39,6 +40,7 @@ import {
 } from "../services/propostasService";
 import type {
   FiltrosPropostas,
+  PeriodicidadeContrato,
   Proposta,
   PropostaListaItem,
   PropostaFiltroCorretor,
@@ -55,6 +57,8 @@ interface FiltrosTela {
 
   corretor_ids: string[];
   produto_ids: string[];
+  periodicidades: PeriodicidadeContrato[];
+  somente_com_cancelamento: boolean;
 
   data_venda_inicio: string;
   data_venda_fim: string;
@@ -71,6 +75,8 @@ const FILTROS_INICIAIS: FiltrosTela = {
 
   corretor_ids: [],
   produto_ids: [],
+  periodicidades: [],
+  somente_com_cancelamento: false,
 
   data_venda_inicio: "",
   data_venda_fim: "",
@@ -115,6 +121,16 @@ const TIPO_NEGOCIO_OPTIONS: Array<{
     value: "RENOVACAO",
     label: "Renovação",
   },
+];
+
+const PERIODICIDADE_OPTIONS: Array<{
+  value: PeriodicidadeContrato;
+  label: string;
+}> = [
+  { value: "ANUAL", label: "Anual" },
+  { value: "MENSAL", label: "Mensal" },
+  { value: "PERSONALIZADO", label: "Personalizada" },
+  { value: "UNICO", label: "Única" },
 ];
 
 function formatarMoeda(
@@ -446,9 +462,12 @@ export default function PropostasLista() {
       ?.clienteInicial?.tipo,
   ]);
 
+  const requisicaoPropostasRef = useRef(0);
+
   const carregarPropostas =
     useCallback(
       async () => {
+        const requisicao = ++requisicaoPropostasRef.current;
         if (!podeVisualizar || (apenasProprias && !corretorLogadoId)) {
           setPropostas([]);
           setTotal(0);
@@ -488,6 +507,13 @@ export default function PropostasLista() {
                 ? filtros.produto_ids
                 : undefined,
 
+            somente_com_cancelamento: filtros.somente_com_cancelamento,
+
+            periodicidades:
+              filtros.periodicidades.length
+                ? filtros.periodicidades
+                : undefined,
+
             data_venda_inicio:
               filtros.data_venda_inicio ||
               undefined,
@@ -515,6 +541,8 @@ export default function PropostasLista() {
               parametros
             );
 
+          if (requisicao !== requisicaoPropostasRef.current) return;
+
           setPropostas(
             resultado.dados
           );
@@ -530,6 +558,8 @@ export default function PropostasLista() {
             )
           );
         } catch (error) {
+          if (requisicao !== requisicaoPropostasRef.current) return;
+
           console.error(
             "Erro ao carregar propostas:",
             error
@@ -545,7 +575,7 @@ export default function PropostasLista() {
               : "Não foi possível carregar as propostas."
           );
         } finally {
-          setLoading(false);
+          if (requisicao === requisicaoPropostasRef.current) setLoading(false);
         }
       },
       [
@@ -557,6 +587,8 @@ export default function PropostasLista() {
         filtros.tipo_negocio,
         filtros.corretor_ids,
         filtros.produto_ids,
+        filtros.periodicidades,
+        filtros.somente_com_cancelamento,
         filtros.data_venda_inicio,
         filtros.data_venda_fim,
         filtros.vigencia_inicio,
@@ -567,6 +599,9 @@ export default function PropostasLista() {
 
   useEffect(() => {
     void carregarPropostas();
+    return () => {
+      requisicaoPropostasRef.current += 1;
+    };
   }, [
     carregarPropostas,
   ]);
@@ -592,6 +627,8 @@ export default function PropostasLista() {
         filtros.tipo_negocio.length > 0,
         filtros.corretor_ids.length > 0,
         filtros.produto_ids.length > 0,
+        filtros.periodicidades.length > 0,
+        filtros.somente_com_cancelamento,
         !!(
           filtros.data_venda_inicio ||
           filtros.data_venda_fim
@@ -690,7 +727,8 @@ export default function PropostasLista() {
     | "status"
     | "tipo_negocio"
     | "corretor_ids"
-    | "produto_ids";
+    | "produto_ids"
+    | "periodicidades";
 
   function alternarFiltroArray(
     campo: CampoFiltroArray,
@@ -927,7 +965,7 @@ export default function PropostasLista() {
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                Vendidas
+                Vendas realizadas
               </p>
 
               <CheckCircle2
@@ -973,7 +1011,7 @@ export default function PropostasLista() {
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                Valor vendido
+                Valor vendido (histórico)
               </p>
 
               <CircleDollarSign
@@ -1052,7 +1090,7 @@ export default function PropostasLista() {
             <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
               <div className="flex flex-wrap items-center gap-2">
                 <FiltroDropdown
-                  titulo="Status"
+                  titulo="Status da proposta"
                   selecionados={filtros.status.length}
                 >
                   {STATUS_OPTIONS.map(status => (
@@ -1068,6 +1106,17 @@ export default function PropostasLista() {
                       }
                     />
                   ))}
+                </FiltroDropdown>
+
+                <FiltroDropdown
+                  titulo="Contratos"
+                  selecionados={filtros.somente_com_cancelamento ? 1 : 0}
+                >
+                  <CheckboxFiltro
+                    checked={filtros.somente_com_cancelamento}
+                    label="Com cancelamento"
+                    onChange={() => atualizarFiltro("somente_com_cancelamento", !filtros.somente_com_cancelamento)}
+                  />
                 </FiltroDropdown>
 
                 <FiltroDropdown
@@ -1140,6 +1189,25 @@ export default function PropostasLista() {
                   ))}
                 </FiltroDropdown>
 
+                <FiltroDropdown
+                  titulo="Periodicidade"
+                  selecionados={filtros.periodicidades.length}
+                >
+                  {PERIODICIDADE_OPTIONS.map(periodicidade => (
+                    <CheckboxFiltro
+                      key={periodicidade.value}
+                      checked={filtros.periodicidades.includes(periodicidade.value)}
+                      label={periodicidade.label}
+                      onChange={() =>
+                        alternarFiltroArray(
+                          "periodicidades",
+                          periodicidade.value
+                        )
+                      }
+                    />
+                  ))}
+                </FiltroDropdown>
+
                 <div className="flex min-w-[290px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
                   <span className="shrink-0 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Venda
@@ -1176,7 +1244,7 @@ export default function PropostasLista() {
 
                 <div className="flex min-w-[290px] flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950">
                   <span className="shrink-0 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Vigência
+                    Fim da vigência
                   </span>
 
                   <input
@@ -1339,7 +1407,7 @@ export default function PropostasLista() {
                     </th>
 
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Negócio
+                      Tipo de negócio
                     </th>
 
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -1359,7 +1427,7 @@ export default function PropostasLista() {
                     </th>
 
                     <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Vendido
+                      Venda original
                     </th>
 
                     <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -1416,10 +1484,11 @@ export default function PropostasLista() {
 
                         <td className="px-4 py-4">
                           <span className="inline-flex rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {formatarTipoNegocio(
-                              proposta.tipo_negocio
-                            )}
+                            {formatarTipoNegocio(proposta.tipo_negocio)}
                           </span>
+                          {proposta.cancelamento_contratos.situacao === "TOTAL" && (
+                            <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">Cancelamento posterior à venda</p>
+                          )}
                         </td>
 
                         <td className="px-4 py-4">
@@ -1457,11 +1526,30 @@ export default function PropostasLista() {
                         </td>
 
                         <td className="px-4 py-4">
-                          <PropostaStatusBadge
-                            status={
-                              proposta.status
-                            }
-                          />
+                          {proposta.cancelamento_contratos.situacao === "NENHUM" ? (
+                            <PropostaStatusBadge status={proposta.status} />
+                          ) : (
+                            <div className="flex flex-col items-start gap-1">
+                              <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${proposta.cancelamento_contratos.situacao === "TOTAL"
+                                ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                                : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"}`}>
+                                {proposta.cancelamento_contratos.situacao === "TOTAL"
+                                  ? (proposta.cancelamento_contratos.quantidade === 1 ? "Contrato cancelado" : "Contratos cancelados")
+                                  : proposta.cancelamento_contratos.situacao === "PARCIAL"
+                                    ? "Cancelamento parcial"
+                                    : "Com cancelamento"}
+                              </span>
+                              {proposta.cancelamento_contratos.data_efetiva && (
+                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                  Data efetiva: {formatarData(proposta.cancelamento_contratos.data_efetiva)}
+                                </span>
+                              )}
+                              <span className="text-xs text-slate-500 dark:text-slate-400">
+                                {proposta.status === "VENDIDA" ? "Venda realizada · histórico" : "Resultado original:"}
+                              </span>
+                              {proposta.status !== "VENDIDA" && <PropostaStatusBadge status={proposta.status} />}
+                            </div>
+                          )}
                         </td>
 
                         <td className="px-4 py-4 text-center">
@@ -1505,8 +1593,7 @@ export default function PropostasLista() {
                         <td className="px-4 py-4 text-right">
                           <p
                             className={`text-sm font-semibold ${
-                              proposta.valor_total_vendido >
-                              0
+                              proposta.valor_total_vendido > 0 && proposta.cancelamento_contratos.situacao === "NENHUM"
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-slate-400"
                             }`}
@@ -1657,8 +1744,34 @@ function FiltroDropdown({
   vazio,
   children,
 }: FiltroDropdownProps) {
+  const dropdownRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function fecharAoClicarFora(event: PointerEvent) {
+      const dropdown = dropdownRef.current;
+      if (dropdown?.open && event.target instanceof Node && !dropdown.contains(event.target)) {
+        dropdown.open = false;
+      }
+    }
+
+    function fecharComEscape(event: KeyboardEvent) {
+      const dropdown = dropdownRef.current;
+      if (event.key === "Escape" && dropdown?.open) {
+        dropdown.open = false;
+        dropdown.querySelector("summary")?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", fecharAoClicarFora, true);
+    document.addEventListener("keydown", fecharComEscape);
+    return () => {
+      document.removeEventListener("pointerdown", fecharAoClicarFora, true);
+      document.removeEventListener("keydown", fecharComEscape);
+    };
+  }, []);
+
   return (
-    <details className="group relative">
+    <details ref={dropdownRef} className="group relative">
       <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800">
         <span>{titulo}</span>
 

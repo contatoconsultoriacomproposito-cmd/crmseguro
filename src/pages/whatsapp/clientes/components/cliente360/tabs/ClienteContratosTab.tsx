@@ -1,4 +1,5 @@
-import { periodicidadeSemFim } from "../../../../propostas/types/propostas";
+import { buscarSituacoesContratos } from "../../../../propostas/services/propostasService";
+import { periodicidadeSemFim, statusExibicaoContrato } from "../../../../propostas/types/propostas";
 import {
   FileCheck2,
   Loader2,
@@ -21,6 +22,7 @@ interface ContratoRow {
   fim_vigencia: string | null
   periodicidade: string | null
   status: string
+  status_visual?: string
   valor_atual: number | null
   produtoNome?: string
   seguradoraNome?: string
@@ -61,6 +63,7 @@ export default function ClienteContratosTab({
       if (error) throw error
 
       const contratos = (data || []) as ContratoRow[]
+      const situacoes = await buscarSituacoesContratos(contratos.map(c => c.id))
       const produtoIds = [
         ...new Set(
           contratos.map(item => item.produto_id).filter(Boolean)
@@ -108,6 +111,7 @@ export default function ClienteContratosTab({
       setItens(
         contratos.map(item => ({
           ...item,
+          ...situacoes.get(item.id),
           produtoNome:
             produtosMap.get(item.produto_id) || 'Produto',
           seguradoraNome: item.seguradora_id
@@ -183,8 +187,8 @@ export default function ClienteContratosTab({
                 </div>
               </div>
 
-              <span className="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-bold uppercase text-slate-500">
-                {item.status}
+              <span className={`rounded-full px-2 py-1 text-[9px] font-bold uppercase ${statusExibicaoContrato(item) === "CANCELADO" ? "bg-rose-50 text-rose-700" : statusExibicaoContrato(item) === "RENOVADO" ? "bg-blue-50 text-blue-700" : ["VENCIDO", "ENCERRADO"].includes(statusExibicaoContrato(item)) ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>
+                {statusExibicaoContrato(item)}
               </span>
             </div>
           </article>

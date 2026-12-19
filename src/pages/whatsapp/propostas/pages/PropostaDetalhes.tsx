@@ -1,4 +1,4 @@
-import { periodicidadeSemFim, periodicidadeRenovavel } from "../types/propostas";
+import { periodicidadeSemFim, acaoRenovacao, podeRenovarContratoPorEscopo, statusExibicaoContrato, vigenciaVencida, dataCivilSaoPaulo, contratoElegivelCancelamento, MOTIVOS_CANCELAMENTO_CONTRATO } from "../types/propostas";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -40,6 +40,7 @@ import {
   atualizarNumeroApoliceContrato,
   atualizarVigenciaContrato,
   reativarContrato,
+  cancelarContrato,
   reverterEmissaoContrato,
 } from "../services/propostasService";
 import type {
@@ -48,6 +49,7 @@ import type {
   ResultadoPropostaItem,
   ResultadoFechamentoProposta,
   ContratoResumo,
+  MotivoCancelamentoContrato,
   PeriodicidadeContrato,
   ResultadoInicioRenovacao,
   ProdutoRenovacaoOrigem
@@ -248,6 +250,8 @@ export default function PropostaDetalhes() {
   const [carregandoContratoAnterior, setCarregandoContratoAnterior] =
   useState(false);
 
+  const [contratoParaCancelar, setContratoParaCancelar] = useState<ContratoResumo | null>(null);
+
   const [contratoParaRenovar, setContratoParaRenovar] =
   useState<ContratoResumo | null>(null);
 
@@ -367,8 +371,20 @@ export default function PropostaDetalhes() {
 
   const podeEditar =
     proposta?.status === "EM_NEGOCIACAO" && podeExecutarAcao("update", proposta);
-  const podeFecharVenda =
+  const podeFecharVendaBase =
     proposta?.status === "EM_NEGOCIACAO" && podeExecutarAcao("close", proposta);
+  const origemRenovacaoConfirmada = Boolean(
+    produtoRenovacao && produtoRenovacao.contrato_id === proposta?.contrato_origem_renovacao_id,
+  );
+  const escopoRetroativo = escopo("operacoes.propostas", "renew_retroactive");
+  const podeFecharRenovacao = proposta?.tipo_negocio !== "RENOVACAO" ||
+    (produtoRenovacao?.status_contrato !== "CANCELADO" && (userProfile?.tipo_usuario === "CORRETORA" ||
+    (userProfile?.tipo_usuario === "CORRETOR" && origemRenovacaoConfirmada &&
+      !loadingProdutoRenovacao && Boolean(produtoRenovacao) &&
+      (!vigenciaVencida(produtoRenovacao?.fim_vigencia) ||
+        escopoRetroativo === "tenant" ||
+        (escopoRetroativo === "own" && produtoRenovacao?.corretor_id === userProfile.id)))));
+  const podeFecharVenda = podeFecharVendaBase && podeFecharRenovacao;
   
   
   const podeEmitirApolice = podeExecutarAcao("issue", proposta);
@@ -377,7 +393,16 @@ export default function PropostaDetalhes() {
     (userProfile?.tipo_usuario === "CORRETORA" || userProfile?.tipo_usuario === "CORRETOR") &&
     podeExecutarAcao("reverse_issue", proposta);
   const podeReativarContrato = podeExecutarAcao("reactivate", proposta);
-  const podeRenovar = podeExecutarAcao("renew", proposta);
+  const podeCancelarContrato = (contrato: ContratoResumo): boolean =>
+    !carregandoPermissoes && proposta?.status === "VENDIDA" &&
+    (userProfile?.tipo_usuario === "CORRETORA" ||
+      (userProfile?.tipo_usuario === "CORRETOR" && podeExecutarAcao("cancel_contract", proposta))) &&
+    Boolean(contrato.status_visual) && contratoElegivelCancelamento(contrato);
+  const podeRenovar = (contrato: ContratoResumo | null): boolean => {
+    if (!contrato || !proposta || carregandoPermissoes) return false;
+    return podeRenovarContratoPorEscopo(userProfile, contrato,
+      escopo("operacoes.propostas", acaoRenovacao(contrato.fim_vigencia)));
+  };
   const podeExcluirCompleta = escopo("operacoes.propostas", "delete_cascade") === "tenant" && !carregandoPermissoes && Boolean(proposta);
 
 
@@ -590,7 +615,7 @@ export default function PropostaDetalhes() {
 
       const contratosAtivos =
         propostaOrdenada.contratos.filter(
-          (contrato) => contrato.status === "ATIVO",
+          (contrato) => contrato.status === "ATIVO" || contrato.status === "CANCELADO" || contrato.status === "ENCERRADO",
         );
 
       // A proposta pode ser exibida assim que seus dados principais chegam.
@@ -1823,6 +1848,19 @@ useEffect(() => {
               </button>
             )}
 
+            {podeFecharVendaBase && !podeFecharRenovacao && (
+              <span className="max-w-xs text-xs text-amber-700 dark:text-amber-300" role="status">
+                {loadingProdutoRenovacao
+                  ? "Verificando contrato de origem..."
+                  : produtoRenovacao?.status_contrato === "CANCELADO"
+                    ? "Contrato de origem cancelado: renovação indisponível."
+                  : !origemRenovacaoConfirmada
+                    ? "Não foi possível confirmar a vigência do contrato de origem."
+                    : userProfile?.tipo_usuario !== "CORRETOR"
+                      ? "Seu perfil não está autorizado a concluir esta renovação."
+                      : "Sem permissão para concluir esta renovação retroativa."}
+              </span>
+            )}
             {podeFecharVenda && (
               <button
                 type="button"
@@ -2652,6 +2690,8 @@ useEffect(() => {
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {proposta.contratos.map(
                   (contrato) => {
+                    const statusVisual = statusExibicaoContrato(contrato);
+                    const retroativa = vigenciaVencida(contrato.fim_vigencia);
                     const item =
                       proposta.itens.find(
                         (itemAtual) =>
@@ -2682,17 +2722,21 @@ useEffect(() => {
                           <div className="flex shrink-0 flex-col items-end gap-2">
                           <span
                             className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${
-                              contrato.status === "ATIVO"
+                              statusVisual === "ATIVO"
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                : statusVisual === "CANCELADO"
+                                ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                                : statusVisual === "RENOVADO"
+                                ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300"
                                 : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
                             }`}
                           >
                             {contrato.status ===
                             "AGUARDANDO_EMISSAO"
                               ? "Aguardando emissão"
-                              : contrato.status === "ATIVO"
+                              : statusVisual === "ATIVO"
                               ? "Ativo"
-                              : contrato.status}
+                              : statusVisual}
                           </span>
 
                           {podeEmitirApolice &&
@@ -2712,22 +2756,28 @@ useEffect(() => {
                             </button>
                           )}
 
-                          {podeRenovar &&
-                            podeOperarContrato(contrato) &&
-                            contrato.status === "ATIVO" &&
-                            periodicidadeRenovavel(contrato.periodicidade) && Boolean(contrato.fim_vigencia) && (
+                          {podeRenovar(contrato) && (
                             <button
                               type="button"
                               onClick={() =>
                                 setContratoParaRenovar(contrato)
                               }
-                              className="inline-flex items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                              className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${retroativa
+                                ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300"
+                                : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300"}`}
                             >
                               <RefreshCw size={14} />
-                              Renovar
+                              {retroativa ? "Renovação retroativa" : "Renovar contrato"}
                             </button>
                           )}
 
+
+                          {podeCancelarContrato(contrato) && (
+                            <button type="button" onClick={() => setContratoParaCancelar(contrato)}
+                              className="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
+                              <X size={14} /> Cancelar contrato
+                            </button>
+                          )}
 
                           {podeReverterEmissao && proposta.status === "VENDIDA" &&
                             contrato.status === "ATIVO" && (
@@ -2742,7 +2792,7 @@ useEffect(() => {
                             </button>
                           )}
 
-                          {podeReativarContrato &&
+                          {podeReativarContrato && !contrato.possui_renovacao_concluida && !contrato.possui_renovacao_aberta && !contrato.possui_sucessor &&
                             contrato.status === "ENCERRADO" && (
                               <button
                                 type="button"
@@ -3009,6 +3059,20 @@ useEffect(() => {
                         </div>
 
 
+                        {contrato.status === "CANCELADO" && (
+                          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50/70 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+                            <p className="font-semibold">Contrato cancelado</p>
+                            {contrato.data_cancelamento ? (
+                              <>
+                                <p className="mt-1">Data efetiva: {formatarData(contrato.data_cancelamento)}</p>
+                                <p>Motivo: {contrato.motivo_cancelamento ? MOTIVOS_CANCELAMENTO_CONTRATO[contrato.motivo_cancelamento] : "Não informado"}</p>
+                                {contrato.observacoes_cancelamento && <p className="mt-1 whitespace-pre-wrap break-words">{contrato.observacoes_cancelamento}</p>}
+                              </>
+                            ) : <p className="mt-1">Cancelamento histórico sem data ou motivo registrados.</p>}
+                            <p className="mt-1 text-xs">A vigência original e os registros financeiros foram preservados.</p>
+                          </div>
+                        )}
+
                         {contrato.status === "ENCERRADO" &&
                           podeReativarContrato &&
                           contratoParaReativar === contrato.id && (
@@ -3107,7 +3171,7 @@ useEffect(() => {
 
 
 
-                        {contrato.status === "ATIVO" && (
+                        {(contrato.status === "ATIVO" || contrato.status === "CANCELADO" || contrato.status === "ENCERRADO") && (
                           <div className="mt-5 grid gap-4 xl:grid-cols-2">
                             <FinanceiroContratoCard
                               loading={
@@ -3117,12 +3181,12 @@ useEffect(() => {
                                 financeirosPorContrato[contrato.id] ?? null
                               }
                               podeOperar={
-                                podeLancarFinanceiro &&
+                                contrato.status === "ATIVO" && podeLancarFinanceiro &&
                                 usuarioPodeOperarFinanceiro &&
                                 podeOperarContrato(contrato)
                               }
                               onLancarFinanceiro={() =>
-                                podeLancarFinanceiro &&
+                                contrato.status === "ATIVO" && podeLancarFinanceiro &&
                                 usuarioPodeOperarFinanceiro &&
                                 podeOperarContrato(contrato) &&
                                 setContratoFinanceiro(contrato)
@@ -3145,13 +3209,13 @@ useEffect(() => {
                                 minhasComissoesPorContrato[contrato.id] ?? null
                               }
                               podeCriar={
-                                podeExecutarAcaoComissao("create", contrato) &&
+                                contrato.status === "ATIVO" && podeExecutarAcaoComissao("create", contrato) &&
                                 !(comissoesPorContrato[contrato.id] ?? null) &&
                                 !(minhasComissoesPorContrato[contrato.id] ?? null)
                               }
                               podeEditar={
-                                podeExecutarAcaoComissao("update", contrato) ||
-                                podeExecutarAcaoComissao("manage_splits", contrato)
+                                contrato.status === "ATIVO" && (podeExecutarAcaoComissao("update", contrato) ||
+                                podeExecutarAcaoComissao("manage_splits", contrato))
                               }
                               onConfigurarComissao={() => {
                                 void abrirConfiguracaoComissao(contrato);
@@ -3230,14 +3294,30 @@ useEffect(() => {
         onSuccess={handleContratoEmitido}
       />
 
+      {contratoParaCancelar && podeCancelarContrato(contratoParaCancelar) && (
+        <ModalCancelarContrato
+          key={contratoParaCancelar.id}
+          contrato={contratoParaCancelar}
+          produto={proposta?.itens.find(item => item.id === contratoParaCancelar.proposta_item_id)?.produto?.nome || "Contrato"}
+          onClose={() => setContratoParaCancelar(null)}
+          onSuccess={() => {
+            setContratoParaCancelar(null);
+            void carregarProposta();
+          }}
+        />
+      )}
+
       <ModalIniciarRenovacao
-        open={Boolean(contratoParaRenovar) && podeRenovar}
+        open={podeRenovar(contratoParaRenovar)}
         contrato={contratoParaRenovar}
         cliente={proposta?.cliente ?? null}
         item={itemContratoParaRenovar}
         corretorAtualId={
-          proposta?.corretor_id ?? null
+          userProfile?.tipo_usuario === "CORRETOR"
+            ? userProfile.id
+            : contratoParaRenovar?.corretor_id ?? null
         }
+        responsavelFixo={userProfile?.tipo_usuario === "CORRETOR"}
         onClose={() =>
           setContratoParaRenovar(null)
         }
@@ -3358,6 +3438,92 @@ useEffect(() => {
       />
     )}
 
+    </div>
+  );
+}
+
+function ModalCancelarContrato({ contrato, produto, onClose, onSuccess }: {
+  contrato: ContratoResumo;
+  produto: string;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const hoje = dataCivilSaoPaulo();
+  const limite = contrato.fim_vigencia && contrato.fim_vigencia < hoje ? contrato.fim_vigencia : hoje;
+  const [data, setData] = useState("");
+  const [motivo, setMotivo] = useState<MotivoCancelamentoContrato | "">("");
+  const [observacoes, setObservacoes] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [confirmado, setConfirmado] = useState(false);
+  const campo = "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white";
+  const valido = Boolean(data && contrato.inicio_vigencia && data >= contrato.inicio_vigencia && data <= limite &&
+    motivo && (motivo !== "OUTROS" || observacoes.trim()) && confirmado);
+  const salvar = async () => {
+    if (!valido || !motivo || salvando) return;
+    setSalvando(true);
+    setErro("");
+    try {
+      await cancelarContrato({ contrato_id: contrato.id, data_cancelamento: data, motivo, observacoes });
+      toast.success("Contrato cancelado com sucesso.");
+      onSuccess();
+    } catch (error: unknown) {
+      const mensagem = error instanceof Error ? error.message :
+        typeof error === "object" && error !== null && "message" in error
+          ? String(error.message) : "Não foi possível cancelar o contrato.";
+      setErro(mensagem);
+    } finally {
+      setSalvando(false);
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="titulo-cancelamento-contrato"
+      onKeyDown={event => { if (event.key === "Escape" && !salvando) onClose(); }}>
+      <form className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl dark:bg-slate-900"
+        onSubmit={event => { event.preventDefault(); void salvar(); }}>
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="text-rose-600" size={20} />
+            <h2 id="titulo-cancelamento-contrato" className="font-semibold text-slate-900 dark:text-white">Cancelar contrato</h2>
+          </div>
+          <button type="button" disabled={salvando} onClick={onClose} aria-label="Fechar" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={18} /></button>
+        </div>
+        <div className="space-y-4 p-5">
+          <div className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800">
+            <p className="font-semibold text-slate-900 dark:text-white">{produto}</p>
+            <p className="text-slate-500">Apólice: {contrato.numero_apolice || "—"}</p>
+            <p className="text-slate-500">Vigência: {formatarData(contrato.inicio_vigencia)} até {contrato.fim_vigencia ? formatarData(contrato.fim_vigencia) : "sem término"}</p>
+          </div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Data efetiva do cancelamento *
+            <input autoFocus required type="date" min={contrato.inicio_vigencia || undefined} max={limite}
+              disabled={salvando} value={data} onChange={e => setData(e.target.value)} className={campo} />
+          </label>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Motivo *
+            <select required disabled={salvando} value={motivo} onChange={e => setMotivo(e.target.value as MotivoCancelamentoContrato | "")} className={campo}>
+              <option value="">Selecione o motivo</option>
+              {Object.entries(MOTIVOS_CANCELAMENTO_CONTRATO).map(([chave, rotulo]) => <option key={chave} value={chave}>{rotulo}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Observações {motivo === "OUTROS" ? "*" : "(opcional)"}
+            <textarea required={motivo === "OUTROS"} disabled={salvando} maxLength={2000} rows={3} value={observacoes}
+              onChange={e => setObservacoes(e.target.value)} className={campo} />
+          </label>
+          <label className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+            <input type="checkbox" required checked={confirmado} disabled={salvando} onChange={e => setConfirmado(e.target.checked)} className="mt-1" />
+            Confirmo que o contrato foi cancelado. Ele não poderá ser renovado ou reativado. Financeiro e comissões não serão alterados.
+          </label>
+          {erro && <p role="alert" className="text-sm text-rose-600">{erro}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
+          <button type="button" onClick={onClose} disabled={salvando} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700 dark:text-slate-200">Voltar</button>
+          <button type="submit" disabled={!valido || salvando} className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
+            {salvando && <Loader2 size={16} className="animate-spin" />} Confirmar cancelamento
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

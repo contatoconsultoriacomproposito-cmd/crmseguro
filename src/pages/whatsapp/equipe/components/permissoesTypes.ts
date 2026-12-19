@@ -102,9 +102,11 @@ export interface PermissoesPropostas {
   reverse_issue: EscopoProposta;
   correct_term: EscopoProposta;
   reactivate: EscopoProposta;
+  cancel_contract: EscopoProposta;
   financial: EscopoProposta;
   commissions: EscopoProposta;
   renew: EscopoProposta;
+  renew_retroactive: EscopoProposta;
 }
 
 
@@ -121,9 +123,11 @@ export const PERMISSOES_PROPOSTAS_PADRAO: PermissoesPropostas = {
   reverse_issue: "none",
   correct_term: "none",
   reactivate: "none",
+  cancel_contract: "none",
   financial: "none",
   commissions: "none",
   renew: "none",
+  renew_retroactive: "none",
 };
 
 
@@ -196,6 +200,11 @@ export const ACOES_PROPOSTAS: Array<{
       "Corrigir a vigência e reativar contratos encerrados, respeitando as regras de renovação.",
   },
   {
+    key: "cancel_contract",
+    label: "Cancelar contrato",
+    descricao: "Registrar cancelamento definitivo de contrato emitido, com data e motivo, sem alterar financeiro ou comissões.",
+  },
+  {
     key: "financial",
     label: "Lançar financeiro",
     descricao:
@@ -209,9 +218,15 @@ export const ACOES_PROPOSTAS: Array<{
   },
   {
     key: "renew",
-    label: "Renovar",
+    label: "Renovar contrato",
     descricao:
-      "Iniciar uma renovação vinculada ao contrato de origem.",
+      "Iniciar uma renovação antes ou no dia do término da vigência do contrato de origem.",
+  },
+  {
+    key: "renew_retroactive",
+    label: "Renovação retroativa",
+    descricao:
+      "Iniciar e concluir renovações após o fim da vigência, independentemente do status do contrato de origem. Para concluir, também é necessária a permissão de fechamento.",
   },
 ];
 

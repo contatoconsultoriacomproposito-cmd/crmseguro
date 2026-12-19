@@ -1,4 +1,4 @@
-import { periodicidadeRenovavel } from "../types/propostas";
+import { contratoElegivelRenovacao, vigenciaVencida } from "../types/propostas";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -29,6 +29,7 @@ interface ModalIniciarRenovacaoProps {
   cliente: PropostaClienteResumo | null;
   item?: PropostaItem | null;
   corretorAtualId?: string | null;
+  responsavelFixo?: boolean;
   onClose: () => void;
   onSuccess?: (resultado: ResultadoInicioRenovacao) => void;
 }
@@ -82,6 +83,7 @@ export default function ModalIniciarRenovacao({
   cliente,
   item = null,
   corretorAtualId = null,
+  responsavelFixo = false,
   onClose,
   onSuccess,
 }: ModalIniciarRenovacaoProps) {
@@ -175,6 +177,8 @@ export default function ModalIniciarRenovacao({
     return null;
   }
 
+  const retroativa = vigenciaVencida(contrato.fim_vigencia);
+
   const handleClose = () => {
     if (salvando) return;
     onClose();
@@ -187,15 +191,8 @@ export default function ModalIniciarRenovacao({
 
     if (salvando) return;
 
-    if (contrato.status !== "ATIVO") {
-      setErro(
-        "Somente contratos ativos podem iniciar uma renovação.",
-      );
-      return;
-    }
-
-    if (!periodicidadeRenovavel(contrato.periodicidade) || !contrato.fim_vigencia) {
-      setErro("Somente contratos anuais ou personalizados com término de vigência podem iniciar renovação.");
+    if (!contratoElegivelRenovacao(contrato)) {
+      setErro("Somente contratos anuais ou personalizados, ativos ou encerrados com vigência vencida, podem iniciar renovação.");
       return;
     }
 
@@ -270,7 +267,7 @@ export default function ModalIniciarRenovacao({
 
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Iniciar renovação
+                {retroativa ? "Renovação retroativa" : "Iniciar renovação"}
               </h2>
 
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
@@ -303,6 +300,12 @@ export default function ModalIniciarRenovacao({
                   className="mt-0.5 shrink-0"
                 />
                 <span>{erro}</span>
+              </div>
+            )}
+
+            {retroativa && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+                A vigência do contrato original já terminou. Na nova proposta, informe a data de emissão histórica real antes de fechar a venda. A vigência e o status do contrato original serão preservados.
               </div>
             )}
 
@@ -454,7 +457,7 @@ export default function ModalIniciarRenovacao({
                     setErro("");
                   }}
                   disabled={
-                    loadingCorretores || salvando
+                    loadingCorretores || salvando || responsavelFixo
                   }
                   className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
                 >
@@ -487,8 +490,9 @@ export default function ModalIniciarRenovacao({
               </div>
 
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                O responsável pode ser diferente do
-                corretor do contrato original.
+                {responsavelFixo
+                  ? "A renovação será atribuída ao próprio corretor autenticado."
+                  : "O responsável pode ser diferente do corretor do contrato original."}
               </p>
             </section>
 
@@ -519,8 +523,7 @@ export default function ModalIniciarRenovacao({
                 loadingCorretores ||
                 !cliente ||
                 !contrato ||
-                !periodicidadeRenovavel(contrato.periodicidade) ||
-                !contrato.fim_vigencia ||
+                !contratoElegivelRenovacao(contrato) ||
                 !corretorId
               }
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -536,7 +539,7 @@ export default function ModalIniciarRenovacao({
               ) : (
                 <>
                   <RefreshCw size={16} />
-                  Iniciar renovação
+                  {retroativa ? "Iniciar renovação retroativa" : "Iniciar renovação"}
                 </>
               )}
             </button>

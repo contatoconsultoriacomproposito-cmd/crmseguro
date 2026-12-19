@@ -11,7 +11,7 @@ export default function ModalPermissoesPropostas({ value, disabled, onChange, on
   return <ModuloPermissao titulo="Propostas" descricao="Fluxo comercial, vendas, emissão, correções e ações vinculadas às propostas."
     icon={<FileText size={21} />} disabled={disabled}
     opcoesRapidas={[{ value: "own", label: "Próprias" }, { value: "tenant", label: "Corretora" }, { value: "none", label: "Remover acessos" }]}
-    onAplicarTodas={onAplicarTodas} rodape="As ações são independentes. Conceder leitura não concede automaticamente emissão, fechamento ou lançamento financeiro.">
+    onAplicarTodas={onAplicarTodas} rodape="As ações são independentes. Conceder leitura não concede automaticamente emissão, fechamento ou lançamento financeiro. Renovação retroativa e cancelamento de contrato exigem concessão individual, mesmo ao aplicar acessos em grupo.">
     {ACOES_PROPOSTAS.map(acao => <LinhaPermissao key={acao.key} label={acao.label} descricao={acao.descricao}
       value={value[acao.key]} disabled={disabled} opcoes={OPCOES_ESCOPO_PROPOSTAS} onChange={escopo => onChange(acao.key, escopo)} />)}
   </ModuloPermissao>;

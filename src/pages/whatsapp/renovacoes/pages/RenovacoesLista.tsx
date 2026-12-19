@@ -4,6 +4,7 @@ import {
   Check, ExternalLink, FileDown, FileSpreadsheet, Filter, Loader2, RefreshCw, RotateCcw, Search, X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { dataCivilSaoPaulo, vigenciaVencida } from '../../propostas/types/propostas';
 import { useAuth } from '../../../../auth/AuthContext';
 import { usePermissoes } from '../../hooks/usePermissoes';
 import { listarRenovacoes, obterOpcoesRenovacoes } from '../services/renovacoesService';
@@ -12,16 +13,8 @@ import { ROTULOS_PERIODICIDADE_RENOVACAO, type FiltrosRenovacoes, type OpcoesRen
 
 const PAGE_SIZE = 20;
 
-function dataLocal(date: Date): string {
-  const ano = date.getFullYear();
-  const mes = String(date.getMonth() + 1).padStart(2, '0');
-  const dia = String(date.getDate()).padStart(2, '0');
-  return `${ano}-${mes}-${dia}`;
-}
-
 function filtrosIniciais(): FiltrosRenovacoes {
-  const inicio = new Date();
-  const fim = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 90);
+  const agora = new Date();
   return {
     busca: '',
     corretor_ids: [],
@@ -29,8 +22,8 @@ function filtrosIniciais(): FiltrosRenovacoes {
     periodicidades: [],
     data_venda_inicio: '',
     data_venda_fim: '',
-    vigencia_inicio: dataLocal(inicio),
-    vigencia_fim: dataLocal(fim),
+    vigencia_inicio: dataCivilSaoPaulo(agora),
+    vigencia_fim: dataCivilSaoPaulo(agora, 90),
   };
 }
 
@@ -266,6 +259,16 @@ export default function RenovacoesLista() {
     setPagina(1);
   }
 
+  function aplicarPeriodoRapido(vencidas: boolean): void {
+    const agora = new Date();
+    setFiltros(prev => ({
+      ...prev,
+      vigencia_inicio: vencidas ? '' : dataCivilSaoPaulo(agora),
+      vigencia_fim: dataCivilSaoPaulo(agora, vencidas ? -1 : 90),
+    }));
+    setPagina(1);
+  }
+
   const atualizar = useCallback(() => setRecarregar(prev => prev + 1), []);
 
   async function exportar(formato: 'pdf' | 'excel'): Promise<void> {
@@ -346,6 +349,15 @@ export default function RenovacoesLista() {
             )}
           </div>
         </header>
+
+        <div className="mb-4 flex flex-wrap gap-2" aria-label="Atalhos de vencimento">
+          <button type="button" onClick={() => aplicarPeriodoRapido(false)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300">
+            <CalendarDays size={15} /> Próximos 90 dias
+          </button>
+          <button type="button" onClick={() => aplicarPeriodoRapido(true)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 text-sm font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+            <RotateCcw size={15} /> Vencidas / retroativas
+          </button>
+        </div>
 
         <section aria-label="Valor estimado por produto" className="mb-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -505,6 +517,14 @@ export default function RenovacoesLista() {
                       <td className="px-4 py-4">
                         <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{item.numero_proposta}</p>
                         <p className="mt-1 max-w-[250px] text-sm text-slate-600 dark:text-slate-300">{item.cliente_nome}</p>
+                        {vigenciaVencida(item.fim_vigencia) && (
+                          <span className="mt-1 mr-1 inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
+                            Renovação retroativa
+                          </span>
+                        )}
+                        {item.status_contrato === 'ENCERRADO' && (
+                          <span className="mt-1 mr-1 inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">Encerrado</span>
+                        )}
                         {item.renovacao_em_andamento && (
                           <span className="mt-1 inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">Renovação em andamento</span>
                         )}

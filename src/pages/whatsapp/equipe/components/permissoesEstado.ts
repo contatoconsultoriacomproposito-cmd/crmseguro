@@ -123,7 +123,7 @@ export function contarConcedidas(estado: PermissoesAtivas): number {
 }
 
 export function permissoesCriticas(diferencas: Diferenca[]): number {
-  const sensiveis = new Set(["delete", "delete_cascade", "permissions", "password", "reverse", "reverse_receive", "reverse_pay", "pay", "receive", "manage_splits", "issue", "close", "financial", "commissions"]);
+  const sensiveis = new Set(["delete", "delete_cascade", "permissions", "password", "reverse", "reverse_receive", "reverse_pay", "pay", "receive", "manage_splits", "issue", "close", "financial", "commissions", "renew_retroactive", "cancel_contract"]);
   return diferencas.filter(({ acao, proximo, anterior }) =>
     proximo !== "none" && proximo !== anterior && (proximo === "tenant" || sensiveis.has(acao))).length;
 }

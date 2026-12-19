@@ -1,4 +1,5 @@
-import { periodicidadeSemFim } from "../../propostas/types/propostas";
+import { buscarSituacoesContratos } from "../../propostas/services/propostasService";
+import { periodicidadeSemFim, statusExibicaoContrato } from "../../propostas/types/propostas";
 import {
   ChevronRight,
   FileCheck2,
@@ -35,6 +36,7 @@ interface ContratoBaseRow {
   fim_vigencia: string | null
   periodicidade: string | null
   status: string
+  status_visual?: string
   valor_aceito: number | null
   valor_atual: number | null
   created_at: string
@@ -114,6 +116,7 @@ const formatarStatus = (
     PENDENTE_EMISSAO: 'Pendente de emissão',
     EMITIDO: 'Emitido',
     ATIVO: 'Ativo',
+    VENCIDO: 'Vencido',
     CANCELADO: 'Cancelado',
     ENCERRADO: 'Encerrado',
     RENOVADO: 'Renovado',
@@ -133,6 +136,8 @@ const statusClass = (
     case 'EMITIDO':
       return 'bg-emerald-50 text-emerald-700'
     case 'PENDENTE_EMISSAO':
+    case 'ENCERRADO':
+    case 'VENCIDO':
       return 'bg-amber-50 text-amber-700'
     case 'CANCELADO':
       return 'bg-rose-50 text-rose-700'
@@ -698,9 +703,8 @@ export default function ContactContratosTab({
             ).getTime()
         )
 
-        setItens(
-          lista
-        )
+        const situacoes = await buscarSituacoesContratos(lista.map(item => item.id))
+        setItens(lista.map(item => ({ ...item, ...situacoes.get(item.id) })))
       } catch (
         error: any
       ) {
@@ -844,11 +848,11 @@ export default function ContactContratosTab({
                   <div className="flex shrink-0 items-center gap-2">
                     <span
                       className={`rounded-full px-2 py-1 text-[9px] font-bold uppercase ${statusClass(
-                        contrato.status
+                        statusExibicaoContrato(contrato)
                       )}`}
                     >
                       {formatarStatus(
-                        contrato.status
+                        statusExibicaoContrato(contrato)
                       )}
                     </span>
 
