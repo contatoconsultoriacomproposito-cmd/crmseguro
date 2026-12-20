@@ -1,3 +1,4 @@
+import type { FinanceiroComissao, ProvisaoLoteComissao } from "../services/comissoesFinanceiroService";
 // src/pages/whatsapp/pages/comissoes/types/comissoes.ts
 
 export type TipoUsuarioComissao =
@@ -153,6 +154,7 @@ export interface ComissaoRecebimento {
   valor_previsto: number;
   data_prevista: string;
   status: StatusRecebimentoComissao;
+  financeiro_comissao?: FinanceiroComissao;
   valor_recebido: number | null;
   data_recebimento: string | null;
   recebido_por_id: string | null;
@@ -330,6 +332,7 @@ export interface ComissaoPagamentoComSituacao
   extends ComissaoPagamento {
   situacao: SituacaoPagamentoComissao;
   repasse_financeiro?: MeuRepasseFinanceiro;
+  financeiro_comissao?: FinanceiroComissao;
 }
 
 export interface ComissaoMovimentacao {
@@ -436,6 +439,9 @@ export interface CalculoDistribuicaoComissao {
 }
 
 export interface ResumoRecebimentosComissao {
+  quantidade_sem_vinculo?: number;
+  valor_sem_vinculo?: number;
+  quantidade_parciais?: number;
   valor_total_previsto: number;
   valor_recebido: number;
   valor_pendente: number;
@@ -580,6 +586,7 @@ export interface FiltrosComissoes {
 }
 
 export interface ItemComissaoGeral {
+  provisoes_lote?: {RECEBER:ProvisaoLoteComissao[];PAGAR:ProvisaoLoteComissao[]};
   comissao: Comissao;
   contrato: {
     id: string;
@@ -612,6 +619,8 @@ export interface ItemComissaoGeral {
 }
 
 export interface ResumoComissoesGeral {
+  quantidade_sem_vinculo?: number;
+  valor_sem_vinculo?: number;
   valor_comissao_bruta: number;
 
   valor_total_a_receber: number;

@@ -1,3 +1,4 @@
+import { consultarFinanceiroComissoes, hojeBrasil, elegivelLoteAdmin, saldoLoteValido, type ProvisaoLoteComissao } from "./comissoesFinanceiroService";
 import { supabase } from "../../../../lib/supabaseClient";
 import { valoresFiltro, incluiFiltro, temFiltro } from "./filtrosComissoesUtils";
 import type {
@@ -8,7 +9,6 @@ import type {
   ComissaoMovimentacao,
   ComissaoPagamento,
   ComissaoPagamentoComSituacao,
-  ComissaoPagamentoFinanceiro,
   MeuRepasseFinanceiro,
   ComissaoRecebimento,
   ComissaoRecebimentoComSituacao,
@@ -129,12 +129,13 @@ function situacaoTemporalPagamento(
   const pagamentoPendente: ComissaoPagamento = {
     ...pagamento,
     status: "PENDENTE",
+    valor_pago: 0,
   };
 
   const [resultado] =
     adicionarSituacaoPagamentos([
       pagamentoPendente,
-    ]);
+    ], hojeBrasil());
 
   if (
     resultado.situacao === "VENCE_HOJE" ||
@@ -151,184 +152,46 @@ function situacaoTemporalPagamento(
  * sem cadastrar nem baixar lançamentos automaticamente. A ausência do vínculo
  * preserva o legado e precisa ser tratada na migração do banco.
  */
-async function aplicarFinanceiroContasReceber(
-  recebimentos: ComissaoRecebimento[]
-): Promise<ComissaoRecebimento[]> {
+async function aplicarFinanceiroContasReceber(recebimentos: ComissaoRecebimento[]): Promise<ComissaoRecebimento[]> {
   if (!recebimentos.length) return [];
-  const ids = recebimentos.map(r => r.id);
-  const financeiros = new Map<string, { total_baixado: number; saldo_pendente: number }>();
-  // Consulta em lotes para não exceder o limite da URL PostgREST.
-  for (let inicio=0; inicio<ids.length; inicio+=100) {
-    const { data, error } = await supabase
-      .from("crm_contas_receber_resumo")
-      .select("origem_id,total_baixado,saldo_pendente")
-      .eq("origem", "COMISSAO")
-      .in("origem_id", ids.slice(inicio,inicio+100));
-    // Ainda existem usuários cuja RLS financeira não foi migrada. Nunca substituir
-    // um recebimento existente por zero por falha de autorização na leitura.
-    if (error) {
-      console.warn("Resumo financeiro de recebimentos indisponível:", error.message);
-      return recebimentos;
-    }
-    for (const row of data ?? []) {
-      const id = row.origem_id as string | null;
-      if (!id) continue;
-      const anterior = financeiros.get(id) ?? {total_baixado:0,saldo_pendente:0};
-      financeiros.set(id, {
-        total_baixado: anterior.total_baixado + Number(row.total_baixado ?? 0),
-        saldo_pendente: anterior.saldo_pendente + Number(row.saldo_pendente ?? 0),
-      });
-    }
-  }
-  return recebimentos.map(item=>{
-    const financeiro=financeiros.get(item.id);
-    if (!financeiro || item.status === "CANCELADA") return item;
-    return {
-      ...item,
-      valor_recebido: financeiro.total_baixado,
-      status: financeiro.saldo_pendente <= 0 ? "RECEBIDA" : "PENDENTE",
-    };
+  const mapa=new Map((await consultarFinanceiroComissoes("RECEBER",recebimentos.map(r=>r.id))).map(f=>[f.provisao_id,f]));
+  return recebimentos.flatMap(r=>{
+    const f=mapa.get(r.id); if(!f) return [];
+    const status:ComissaoRecebimento["status"] = f.status_financeiro==="RECEBIDA"?"RECEBIDA":f.status_financeiro==="CANCELADA"||(!f.integrado&&r.status==="CANCELADA")?"CANCELADA":"PENDENTE";
+    return [{...r,status,valor_previsto:f.valor_previsto,valor_recebido:f.valor_liquido,data_prevista:f.data_vencimento??r.data_prevista,data_recebimento:f.ultima_data_baixa,financeiro_comissao:f}];
   });
 }
-
-/** Ajusta os saldos quando existe recebimento parcial no financeiro. */
 function calcularResumoRecebimentosParciais(recebimentos: ComissaoRecebimentoComSituacao[]) {
-  const resumo = calcularResumoRecebimentos(recebimentos);
-  const parcial = recebimentos.filter(r => r.status === "PENDENTE")
-    .reduce((total,r)=>total+Number(r.valor_recebido ?? 0),0);
-  if (!parcial) return resumo;
-  const ajuste=arredondarMoeda(parcial);
-  return {
-    ...resumo,
-    valor_recebido: arredondarMoeda(resumo.valor_recebido + ajuste),
-    valor_pendente: arredondarMoeda(Math.max(0,resumo.valor_pendente - ajuste)),
-    valor_a_receber: arredondarMoeda(Math.max(0,resumo.valor_a_receber - recebimentos.filter(r=>r.status==="PENDENTE"&&r.situacao==="A_RECEBER").reduce((v,r)=>v+Number(r.valor_recebido??0),0))),
-    valor_recebe_hoje: arredondarMoeda(Math.max(0,resumo.valor_recebe_hoje - recebimentos.filter(r=>r.status==="PENDENTE"&&r.situacao==="RECEBE_HOJE").reduce((v,r)=>v+Number(r.valor_recebido??0),0))),
-    valor_atrasado: arredondarMoeda(Math.max(0,resumo.valor_atrasado - recebimentos.filter(r=>r.status==="PENDENTE"&&r.situacao==="ATRASADA").reduce((v,r)=>v+Number(r.valor_recebido??0),0))),
-  };
+  const resumo=calcularResumoRecebimentos([]);
+  resumo.quantidade_total=recebimentos.length;
+  resumo.quantidade_sem_vinculo=0; resumo.valor_sem_vinculo=0; resumo.quantidade_parciais=0;
+  for(const r of recebimentos){
+    const f=r.financeiro_comissao;
+    resumo.valor_total_previsto+=r.valor_previsto;
+    if(r.status==="CANCELADA"){resumo.quantidade_canceladas++;resumo.valor_cancelado+=r.valor_previsto;continue;}
+    if(!f?.integrado){resumo.quantidade_sem_vinculo++;resumo.valor_sem_vinculo+=r.valor_previsto;continue;}
+    resumo.valor_recebido+=f.valor_liquido??0;
+    if(r.status==="RECEBIDA"){resumo.quantidade_recebidas++;continue;}
+    resumo.quantidade_pendentes++;
+    if(f.status_financeiro==="PARCIAL") resumo.quantidade_parciais++;
+    const saldo=f.saldo_pendente??0;
+    resumo.valor_pendente+=saldo;
+    if(r.situacao==="ATRASADA")resumo.valor_atrasado+=saldo;
+    else if(r.situacao==="RECEBE_HOJE")resumo.valor_recebe_hoje+=saldo;
+    else resumo.valor_a_receber+=saldo;
+  }
+  for(const k of ["valor_total_previsto","valor_recebido","valor_pendente","valor_atrasado","valor_recebe_hoje","valor_a_receber","valor_cancelado","valor_sem_vinculo"] as const) resumo[k]=arredondarMoeda(resumo[k]??0);
+  return resumo;
 }
-
-async function aplicarFinanceiroContasPagar(
-  pagamentos: ComissaoPagamento[]
-): Promise<ComissaoPagamentoComSituacao[]> {
-  if (!pagamentos.length) {
-    return [];
-  }
-
-  const ids = pagamentos.map(
-    (pagamento) => pagamento.id
-  );
-
-  const { data, error } = await supabase
-    .from("crm_comissao_pagamentos_financeiro")
-    .select("*")
-    .in("pagamento_comissao_id", ids);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const financeiros =
-    (data ?? []) as ComissaoPagamentoFinanceiro[];
-
-  const mapaFinanceiro = new Map(
-    financeiros.map((financeiro) => [
-      financeiro.pagamento_comissao_id,
-      financeiro,
-    ])
-  );
-
-  return pagamentos.map((pagamento) => {
-    const financeiro =
-      mapaFinanceiro.get(pagamento.id);
-
-    /*
-     * Enquanto uma provisão ainda não estiver integrada
-     * ao Contas a Pagar, preservamos temporariamente
-     * o comportamento legado.
-     */
-    if (
-      !financeiro ||
-      !financeiro.integrado_contas_pagar
-    ) {
-      return adicionarSituacaoPagamentos([
-        pagamento,
-      ])[0];
-    }
-
-    let status: ComissaoPagamento["status"] =
-      "PENDENTE";
-
-    if (
-      financeiro.situacao_financeira ===
-      "PAGA"
-    ) {
-      status = "PAGA";
-    } else if (
-      financeiro.situacao_financeira ===
-      "CANCELADA"
-    ) {
-      status = "CANCELADA";
-    }
-
-    let situacao:
-      ComissaoPagamentoComSituacao["situacao"];
-
-    switch (
-      financeiro.situacao_financeira
-    ) {
-      case "PAGA":
-        situacao = "PAGA";
-        break;
-
-      case "CANCELADA":
-        situacao = "CANCELADA";
-        break;
-
-      case "PARCIAL":
-        situacao = "PARCIAL";
-        break;
-
-      case "VENCIDA":
-        situacao = "ATRASADA";
-        break;
-
-      case "PENDENTE":
-      case "NAO_INTEGRADO":
-      default:
-        situacao =
-          situacaoTemporalPagamento(
-            pagamento
-          );
-        break;
-    }
-
-    return {
-      ...pagamento,
-
-      /*
-       * A partir daqui, status e valores financeiros
-       * vêm do Contas a Pagar.
-       */
-      status,
-
-      valor_pago: normalizarNumero(
-        financeiro.valor_pago
-      ),
-
-      data_pagamento:
-        financeiro.ultima_data_pagamento,
-
-      /*
-       * pago_por_id / pago_em pertenciam à baixa
-       * legada da comissão. Não usamos mais esses
-       * campos como fonte financeira.
-       */
-      pago_por_id: null,
-      pago_em: null,
-
-      situacao,
-    };
+async function aplicarFinanceiroContasPagar(pagamentos: ComissaoPagamento[]): Promise<ComissaoPagamentoComSituacao[]> {
+  if(!pagamentos.length)return [];
+  const mapa=new Map((await consultarFinanceiroComissoes("PAGAR",pagamentos.map(p=>p.id))).map(f=>[f.provisao_id,f]));
+  return pagamentos.flatMap(p=>{
+    const f=mapa.get(p.id); if(!f)return [];
+    const status:ComissaoPagamento["status"]=f.status_financeiro==="PAGA"?"PAGA":f.status_financeiro==="CANCELADA"||(!f.integrado&&p.status==="CANCELADA")?"CANCELADA":"PENDENTE";
+    const pagamento={...p,status,valor_previsto:f.valor_previsto,valor_pago:f.valor_liquido,data_prevista:f.data_vencimento??p.data_prevista,data_pagamento:f.ultima_data_baixa,pago_por_id:null,pago_em:null};
+    const situacao:ComissaoPagamentoComSituacao["situacao"]=status==="CANCELADA"?"CANCELADA":!f.integrado?"NAO_INTEGRADO":status==="PAGA"?"PAGA":f.status_financeiro==="PARCIAL"?"PARCIAL":situacaoTemporalPagamento(pagamento);
+    return [{...pagamento,situacao,financeiro_comissao:f}];
   });
 }
 
@@ -421,153 +284,17 @@ function calcularResumoMeusPagamentos(pagamentos: ComissaoPagamentoComSituacao[]
   };
 }
 
-function calcularResumoPagamentosIntegrado(
-  pagamentos: ComissaoPagamentoComSituacao[]
-): ResumoPagamentosComissao {
-  const resumo: ResumoPagamentosComissao = {
-    valor_total_previsto: 0,
-    valor_pago: 0,
-    valor_pendente: 0,
-    valor_a_pagar: 0,
-    valor_vence_hoje: 0,
-    valor_atrasado: 0,
-    valor_cancelado: 0,
-    quantidade_total: pagamentos.length,
-    quantidade_pagas: 0,
-    quantidade_pendentes: 0,
-    quantidade_canceladas: 0,
-  };
-
-  for (const pagamento of pagamentos) {
-    const valorPrevisto = arredondarMoeda(
-      normalizarNumero(
-        pagamento.valor_previsto
-      )
-    );
-
-    const valorPago = arredondarMoeda(
-      Math.min(
-        valorPrevisto,
-        Math.max(
-          0,
-          normalizarNumero(
-            pagamento.valor_pago
-          )
-        )
-      )
-    );
-
-    resumo.valor_total_previsto +=
-      valorPrevisto;
-
-    if (
-      pagamento.status === "CANCELADA"
-    ) {
-      resumo.quantidade_canceladas += 1;
-
-      resumo.valor_cancelado +=
-        valorPrevisto;
-
-      continue;
-    }
-
-    if (pagamento.status === "PAGA") {
-      resumo.quantidade_pagas += 1;
-
-      resumo.valor_pago +=
-        valorPago > 0
-          ? valorPago
-          : valorPrevisto;
-
-      continue;
-    }
-
-    /*
-     * PENDENTE ou PARCIAL.
-     */
-    const saldo = arredondarMoeda(
-      Math.max(
-        0,
-        valorPrevisto - valorPago
-      )
-    );
-
-    resumo.quantidade_pendentes += 1;
-
-    resumo.valor_pago += valorPago;
-
-    resumo.valor_pendente += saldo;
-
-    /*
-     * PARCIAL continua sendo uma obrigação
-     * pendente quanto ao saldo restante.
-     *
-     * Para saber se o saldo está vencido,
-     * vence hoje ou é futuro, usamos a data.
-     */
-    const situacaoTemporal =
-      situacaoTemporalPagamento(
-        pagamento
-      );
-
-    if (
-      situacaoTemporal === "A_PAGAR"
-    ) {
-      resumo.valor_a_pagar += saldo;
-    }
-
-    if (
-      situacaoTemporal === "VENCE_HOJE"
-    ) {
-      resumo.valor_vence_hoje +=
-        saldo;
-    }
-
-    if (
-      situacaoTemporal === "ATRASADA"
-    ) {
-      resumo.valor_atrasado += saldo;
-    }
-  }
-
-  return {
-    ...resumo,
-
-    valor_total_previsto:
-      arredondarMoeda(
-        resumo.valor_total_previsto
-      ),
-
-    valor_pago:
-      arredondarMoeda(
-        resumo.valor_pago
-      ),
-
-    valor_pendente:
-      arredondarMoeda(
-        resumo.valor_pendente
-      ),
-
-    valor_a_pagar:
-      arredondarMoeda(
-        resumo.valor_a_pagar
-      ),
-
-    valor_vence_hoje:
-      arredondarMoeda(
-        resumo.valor_vence_hoje
-      ),
-
-    valor_atrasado:
-      arredondarMoeda(
-        resumo.valor_atrasado
-      ),
-
-    valor_cancelado:
-      arredondarMoeda(
-        resumo.valor_cancelado
-      ),
-  };
+function calcularResumoPagamentosIntegrado(pagamentos: ComissaoPagamentoComSituacao[]): ResumoPagamentosComissao {
+  return calcularResumoMeusPagamentos(pagamentos.map(p=>{
+    const f=p.financeiro_comissao;
+    if(!f)return p;
+    return {...p,repasse_financeiro:{
+      pagamento_comissao_id:p.id,split_id:p.split_id,integrado_contas_pagar:f.integrado,
+      status_financeiro:f.status_financeiro==="RECEBIDA"?"PAGA":f.status_financeiro,
+      valor_previsto:f.valor_previsto,valor_baixado:f.valor_baixado,valor_pago:f.valor_liquido,
+      saldo_pendente:f.saldo_pendente,quantidade_baixas:f.quantidade_baixas,ultima_data_pagamento:f.ultima_data_baixa,data_vencimento:f.data_vencimento,
+    }};
+  }));
 }
 
 function normalizarPagina(
@@ -1063,7 +790,7 @@ export async function buscarComissaoContratoDetalhada(
   ]);
 
   const recebimentos = adicionarSituacaoRecebimentos(
-    await aplicarFinanceiroContasReceber(recebimentosBrutos)
+    await aplicarFinanceiroContasReceber(recebimentosBrutos), hojeBrasil()
   );
 
   const pagamentos = pagamentosBrutos;
@@ -2196,6 +1923,7 @@ async function buscarResumosComissoes(
       correspondeParticipante: boolean;
       splitsOriginais: ComissaoSplit[];
       pagamentosOriginais: ComissaoPagamentoComSituacao[];
+      recebimentosOriginais: ComissaoRecebimentoComSituacao[];
       /** Pagamentos restritos ao participante/tipo selecionado, para filtros financeiros. */
       pagamentosEscopo: ComissaoPagamentoComSituacao[];
     }
@@ -2243,6 +1971,7 @@ async function buscarResumosComissoes(
       correspondeParticipante: boolean;
       splitsOriginais: ComissaoSplit[];
       pagamentosOriginais: ComissaoPagamentoComSituacao[];
+      recebimentosOriginais: ComissaoRecebimentoComSituacao[];
       /** Pagamentos restritos ao participante/tipo selecionado, para filtros financeiros. */
       pagamentosEscopo: ComissaoPagamentoComSituacao[];
     }
@@ -2250,7 +1979,7 @@ async function buscarResumosComissoes(
 
   for (const comissao of comissoes) {
     const recebimentosComissao = adicionarSituacaoRecebimentos(
-      recebimentos.filter((item) => item.comissao_id === comissao.id)
+      recebimentos.filter((item) => item.comissao_id === comissao.id), hojeBrasil()
     );
 
     const splitsComissao = splits.filter(
@@ -2301,6 +2030,7 @@ async function buscarResumosComissoes(
         !possuiFiltroParticipante || splitsEscopo.length > 0,
       splitsOriginais: splitsComissao,
       pagamentosOriginais: pagamentosBase,
+      recebimentosOriginais: recebimentosComissao,
       pagamentosEscopo: pagamentosComissao,
     });
   }
@@ -2331,8 +2061,11 @@ function calcularResumoGeral(
 ): ResumoComissoesGeral {
   const resumo = criarResumoGeralVazio();
   resumo.quantidade_comissoes = itens.length;
+  resumo.quantidade_sem_vinculo=0; resumo.valor_sem_vinculo=0;
 
   for (const item of itens) {
+    resumo.quantidade_sem_vinculo += (item.resumo_recebimentos.quantidade_sem_vinculo??0)+(item.resumo_pagamentos.quantidade_sem_vinculo??0);
+    resumo.valor_sem_vinculo += (item.resumo_recebimentos.valor_sem_vinculo??0)+(item.resumo_pagamentos.valor_sem_vinculo??0);
     resumo.valor_comissao_bruta += item.comissao.valor_comissao_bruta;
     resumo.valor_a_receber += item.resumo_recebimentos.valor_a_receber;
     resumo.valor_recebe_hoje += item.resumo_recebimentos.valor_recebe_hoje;
@@ -2359,6 +2092,8 @@ function calcularResumoGeral(
     resumo.valor_atrasado_pagamento;
 
   return {
+    quantidade_sem_vinculo: resumo.quantidade_sem_vinculo,
+    valor_sem_vinculo: arredondarMoeda(resumo.valor_sem_vinculo??0),
     valor_comissao_bruta: arredondarMoeda(resumo.valor_comissao_bruta),
     valor_total_a_receber: arredondarMoeda(resumo.valor_total_a_receber),
     valor_a_receber: arredondarMoeda(resumo.valor_a_receber),
@@ -2376,7 +2111,7 @@ function calcularResumoGeral(
 }
 
 export async function buscarComissoesGeral(
-  filtros: FiltrosComissoes = {}
+  filtros: FiltrosComissoes = {}, retornarTodos = false, incluirProvisoesLote = false
 ): Promise<ResultadoBuscaComissoesGeral> {
   try {
     const perfil = await buscarPerfilAtualComissao();
@@ -2600,6 +2335,8 @@ export async function buscarComissoesGeral(
       buscarResumosComissoes(comissoes, filtros),
     ]);
 
+    const nomesLote = incluirProvisoesLote ? await buscarCorretoresPorIds(idsUnicos([...resumos.values()].flatMap(r=>r.splitsOriginais.map(s=>s.usuario_id)))) : corretores;
+
     let itens: ItemComissaoGeral[] =
       registros.flatMap((registro) => {
         const contrato =
@@ -2701,6 +2438,26 @@ export async function buscarComissoesGeral(
             resumo_pagamentos:
               resumo.pagamentos,
             resumo_splits: resumo.splits,
+            ...(incluirProvisoesLote ? {provisoes_lote: {
+              RECEBER: resumo.recebimentosOriginais.flatMap(p => {
+                const f = p.financeiro_comissao;
+                if (!elegivelLoteAdmin(f) || !incluiFiltro(filtros.situacao_recebimento,p.situacao)) return [];
+                return [{id:p.id,saldo:f.saldo_pendente,cliente:cliente?.nome??"Cliente não identificado",
+                  apolice:contrato.numero_apolice??"—",participante:seguradoras.get(contrato.seguradora_id)?.nome??"Seguradora",
+                  descricao:p.descricao||"Provisão "+p.numero_provisao,vencimento:f.data_vencimento}];
+              }),
+              PAGAR: resumo.pagamentosEscopo.flatMap(p => {
+                const f=p.financeiro_comissao;
+                if (!elegivelLoteAdmin(f) || !incluiFiltro(filtros.situacao_pagamento,p.situacao)) return [];
+                const split=resumo.splitsOriginais.find(s=>s.id===p.split_id);
+                if (!split || split.residual_corretora || split.tipo_participante==="CORRETORA") return [];
+                const participante=split.participante_nome || nomesLote.get(split.usuario_id??"")?.nome ||
+                  (split.tipo_participante+" · "+(split.usuario_id??split.id).slice(0,8));
+                return [{id:p.id,saldo:f.saldo_pendente,cliente:cliente?.nome??"Cliente não identificado",
+                  apolice:contrato.numero_apolice??"—",participante,
+                  descricao:p.descricao||"Provisão "+p.numero_provisao,vencimento:f.data_vencimento}];
+              })
+            }} : {}),
             valor_comissao_corretor: arredondarMoeda(
               resumo.splitsOriginais
                 .filter((s) => s.tipo_participante === "CORRETOR" &&
@@ -2726,6 +2483,7 @@ export async function buscarComissoesGeral(
               if (pagamentos.every((p) => p.situacao === "PAGA")) return "PAGA";
               if (pagamentos.some((p) => p.situacao === "PARCIAL" || p.situacao === "PAGA")) return "PARCIAL";
               if (pagamentos.every((p) => p.situacao === "CANCELADA")) return "CANCELADA";
+              if (pagamentos.some((p) => p.situacao === "NAO_INTEGRADO")) return "NAO_INTEGRADO";
               return "A_PAGAR";
             })(),
           },
@@ -2781,7 +2539,7 @@ export async function buscarComissoesGeral(
             case "A_RECEBER": return resumo.valor_a_receber > 0;
             case "RECEBE_HOJE": return resumo.valor_recebe_hoje > 0;
             case "ATRASADA": return resumo.valor_atrasado > 0;
-            case "RECEBIDA": return resumo.valor_recebido > 0;
+            case "RECEBIDA": return resumo.quantidade_recebidas > 0;
             case "CANCELADA": return resumo.valor_cancelado > 0;
             default: return false;
           }
@@ -2804,6 +2562,7 @@ export async function buscarComissoesGeral(
             case "PARCIAL": return (resumos.get(item.comissao.id)?.pagamentosEscopo ?? [])
               .some((pagamento) => pagamento.situacao === "PARCIAL");
             case "CANCELADA": return resumo.valor_cancelado > 0;
+            case "NAO_INTEGRADO": return (resumo.quantidade_sem_vinculo ?? 0) > 0;
             default: return false;
           }
         });
@@ -2832,7 +2591,7 @@ export async function buscarComissoesGeral(
       inicioPagina + limite;
 
     const itensPaginados =
-      itens.slice(
+      retornarTodos ? itens : itens.slice(
         inicioPagina,
         fimPagina
       );
@@ -3060,3 +2819,15 @@ export async function gerenciarRateiosComissao(
   }
 }
 
+
+// Consulta pessoal: usa apenas valores retornados pela RPC de repasses do usuário.
+export function provisoesPropriasLote(itens: ItemMinhaComissaoCorretor[], filtros: FiltrosComissoes): ProvisaoLoteComissao[] {
+  return itens.flatMap(item=>item.pagamentos.flatMap(p=>{
+    const f=p.repasse_financeiro;
+    if(!f?.integrado_contas_pagar || p.status!=="PENDENTE" ||
+      !["PENDENTE","PARCIAL"].includes(f.status_financeiro) || !saldoLoteValido(f.saldo_pendente) ||
+      !incluiFiltro(filtros.situacao_pagamento,p.situacao))return [];
+    return [{id:p.id,saldo:f.saldo_pendente,cliente:item.dados_contrato_restritos?"Dados comerciais restritos":item.cliente?.nome??"Cliente não identificado",
+      apolice:item.contrato.numero_apolice??"—",participante:"Minha comissão",descricao:p.descricao||"Provisão "+p.numero_provisao,vencimento:f.data_vencimento}];
+  }));
+}

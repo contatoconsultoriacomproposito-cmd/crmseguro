@@ -18,7 +18,7 @@ import ModalPermissoesEquipe from "./ModalPermissoesEquipe";
 import ModalPermissoesClientes from "./ModalPermissoesClientes";
 import ModalPermissoesPropostas from "./ModalPermissoesPropostas";
 import ModalPermissoesRenovacoes from "./ModalPermissoesRenovacoes";
-import ModalPermissoesComissoes from "./ModalPermissoesComissoes";
+import ModalPermissoesComissoes, { acaoFinanceiraComissao } from "./ModalPermissoesComissoes";
 import ModalPermissoesSinistro from "./ModalPermissoesSinistro";
 import ModalPermissoesAssistencia from "./ModalPermissoesAssistencia";
 import ModalPermissoesTarefas from "./ModalPermissoesTarefas";
@@ -199,6 +199,7 @@ export default function ModalPermissoesUsuario({
       const atual = antes[modulo] as unknown as Record<string, EscopoAtivo>;
       const editadas: Record<string, EscopoAtivo> = { ...atual };
       for (const acao of Object.keys(atual)) {
+        if (modulo === "comissoes" && escopo !== "none" && acaoFinanceiraComissao(acao)) continue;
         if (!acoes || acoes.includes(acao)) editadas[acao] = escopo;
       }
       return { ...antes, [modulo]: editadas };

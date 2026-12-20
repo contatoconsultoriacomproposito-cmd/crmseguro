@@ -22,6 +22,8 @@ import {
   ChevronDown,
   ChevronRight
 } from "lucide-react";
+import { ModalFinanceiroComissao } from "../components/ModalFinanceiroComissao";
+import type { TipoFinanceiroComissao } from "../services/comissoesFinanceiroService";
 import { useComissaoContrato } from "../hooks/useComissaoContrato";
 import {
   formatarMoedaComissao,
@@ -105,6 +107,7 @@ function CardIndicador({
 export default function ComissaoContrato() {
   const navigate = useNavigate();
   const { userProfile } = useAuth();
+  const [financeiroAberto,setFinanceiroAberto]=useState<TipoFinanceiroComissao|null>(null);
 
   const { contratoId } = useParams<{
     contratoId: string;
@@ -973,7 +976,8 @@ useEffect(() => {
             </div>
 
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 dark:border-blue-900 dark:bg-blue-950/20">
-                <p className="text-xs leading-relaxed text-blue-800 dark:text-blue-200">As provisões são administradas em Comissões. O registro e o estorno de recebimentos ficam exclusivamente em Contas a Receber. Confirme o lançamento financeiro correspondente antes de efetuar a baixa.</p>
+                <p className="text-xs leading-relaxed text-blue-800 dark:text-blue-200">Registre recebimentos e estornos por aqui ou pelo Contas a Receber. Ambos consultam os mesmos lançamentos.</p>
+                <button type="button" onClick={()=>setFinanceiroAberto("RECEBER")} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white">Gerenciar recebimentos</button>
                 <button type="button" onClick={() => navigate(`/whatsapp/financeiro/contas-receber?origem=COMISSAO&contrato_id=${encodeURIComponent(contratoId ?? "")}`)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white"><ExternalLink size={14}/> Abrir Contas a Receber</button>
               </div>
               <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
@@ -990,7 +994,7 @@ useEffect(() => {
                     </h2>
 
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Seguradora → Corretora · Baixas exclusivas no Contas a Receber
+                      Seguradora → Corretora · Baixas integradas ao Contas a Receber
                     </p>
                   </div>
                 </div>
@@ -1053,8 +1057,7 @@ useEffect(() => {
                           </td>
 
                           <td className="px-4 py-3 text-sm text-slate-700 dark:text-slate-300">
-                            {item.situacao ??
-                              item.status}
+                            {item.financeiro_comissao?.status_financeiro === "NAO_INTEGRADO" ? "Sem vínculo" : item.financeiro_comissao?.status_financeiro === "PARCIAL" ? "Parcial" : item.situacao ?? item.status}
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex justify-center gap-2">
@@ -1513,7 +1516,8 @@ useEffect(() => {
             </section>
 
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/20">
-                <p className="text-xs text-emerald-800 dark:text-emerald-200">Pagamentos aos participantes são liquidados no Contas a Pagar. Esta tela acompanha o resultado do financeiro.</p>
+                <p className="text-xs text-emerald-800 dark:text-emerald-200">Registre pagamentos e estornos por aqui ou pelo Contas a Pagar. Os saldos são os mesmos.</p>
+                <button type="button" onClick={()=>setFinanceiroAberto("PAGAR")} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white">Gerenciar repasses</button>
                 <button type="button" onClick={() => navigate(`/whatsapp/financeiro/contas-pagar?origem=COMISSAO&contrato_id=${encodeURIComponent(contratoId ?? "")}`)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white"><ExternalLink size={14}/> Abrir Contas a Pagar</button>
               </div>
               <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-950">
@@ -1530,7 +1534,7 @@ useEffect(() => {
                     </h2>
 
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Corretora → Participantes · Liquidação exclusiva do Contas a Pagar
+                      Corretora → Participantes · Baixas integradas ao Contas a Pagar
                     </p>
                   </div>
                 </div>
@@ -1598,19 +1602,11 @@ useEffect(() => {
                           </td>
 
                           <td className="px-4 py-3 text-right text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                            {formatarMoedaComissao(
-                              item.valor_pago ?? 0
-                            )}
+                            {item.financeiro_comissao?.integrado ? formatarMoedaComissao(item.valor_pago ?? 0) : "—"}
                           </td>
 
                           <td className="px-4 py-3 text-right text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            {formatarMoedaComissao(
-                              Math.max(
-                                0,
-                                Number(item.valor_previsto ?? 0) -
-                                  Number(item.valor_pago ?? 0)
-                              )
-                            )}
+                            {item.financeiro_comissao?.saldo_pendente != null ? formatarMoedaComissao(item.financeiro_comissao.saldo_pendente) : "—"}
                           </td>
 
                           <td className="px-4 py-3 text-sm">
@@ -1699,6 +1695,7 @@ useEffect(() => {
         )}
       </div>
 
+      {financeiroAberto && comissao && acessoEconomicoCompleto && <ModalFinanceiroComissao comissaoId={comissao.id} titulo={contextoContrato?.numero_apolice??"Comissão do contrato"} tipos={["RECEBER","PAGAR"]} tipoInicial={financeiroAberto} onClose={()=>setFinanceiroAberto(null)} onAtualizar={()=>{void recarregar();}}/>}
       <ModalLancamentoComissao
         aberto={modalLancamentoAberto}
         contratoId={contratoId ?? ""}
