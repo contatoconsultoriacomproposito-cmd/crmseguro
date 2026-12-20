@@ -1932,11 +1932,11 @@ const timelineItems =
     <div
     ref={messagesContainerRef}
     onScroll={handleMessagesScroll}
-    className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#efeae2] p-2 sm:p-4"
+    className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#eef7fb] p-2 sm:p-4"
     style={{
-        backgroundImage: "url('/whatsapp-bg.png')",
+        backgroundImage: 'radial-gradient(rgba(65,142,179,.10) 1px, transparent 1px)',
         backgroundRepeat: 'repeat',
-        backgroundSize: '420px auto',
+        backgroundSize: '23px 23px',
         backgroundPosition: 'center',
     }}
     >
