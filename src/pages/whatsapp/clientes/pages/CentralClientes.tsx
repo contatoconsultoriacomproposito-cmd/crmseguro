@@ -172,7 +172,7 @@ export default function CentralClientes() {
   return (
     <>
       <div className="absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-slate-100 pt-[72px] md:p-3 lg:p-4">
-        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-sm">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-y-contain bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-sm lg:overflow-hidden">
           <CentralClientesHeader
             visualizacao={central.visualizacao}
             onVisualizacaoChange={
@@ -204,7 +204,8 @@ export default function CentralClientes() {
             )}
           </div>}
 
-          {permitido('read') ? <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-slate-100/60 p-3 md:p-4">
+          {/* Em telas pequenas, cabeçalho, resumo, filtros e lista compartilham a rolagem do painel. */}
+          {permitido('read') ? <main className="min-h-0 min-w-0 shrink-0 overflow-visible bg-slate-100/60 p-3 md:p-4 lg:shrink lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden">
             {central.error ? (
               <div className="flex h-full items-center justify-center rounded-xl border border-rose-200 bg-rose-50 p-6 text-center text-sm text-rose-700">
                 {central.error.message}
