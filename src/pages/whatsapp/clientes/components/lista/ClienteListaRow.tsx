@@ -156,11 +156,13 @@ export default function ClienteListaRow({
           <button
             type="button"
             title={
-              cliente.possuiWhatsApp
-                ? 'Abrir WhatsApp'
-                : 'WhatsApp não vinculado'
+              !podeWhatsApp
+                ? 'Sem permissão para acessar o WhatsApp'
+                : cliente.possuiWhatsApp || cliente.whatsappTelefones?.length
+                  ? 'Abrir WhatsApp'
+                  : 'Nenhum WhatsApp cadastrado ou vinculado'
             }
-            disabled={!podeWhatsApp || !cliente.possuiWhatsApp}
+            disabled={!podeWhatsApp || (!cliente.possuiWhatsApp && !cliente.whatsappTelefones?.length)}
             onClick={event => {
               event.stopPropagation()
               onWhatsApp(cliente)

@@ -540,6 +540,10 @@ export default function ModalCadastroWhatsApp({
 }: ModalCadastroWhatsAppProps) {
   const [tipo, setTipo] =
     useState<TipoCliente>('PF')
+  const [origem, setOrigem] = useState('MANUAL')
+  const [origemOutra, setOrigemOutra] = useState('')
+  const [canalEntrada, setCanalEntrada] = useState('CADASTRO_MANUAL')
+  const [canalOutro, setCanalOutro] = useState('')
 
   const [sessao, setSessao] =
     useState<CrmUsuarioSessao | null>(
@@ -670,6 +674,10 @@ export default function ModalCadastroWhatsApp({
     }
 
     setTipo('PF')
+    setOrigem(whatsappContactId ? 'WHATSAPP' : 'MANUAL')
+    setOrigemOutra('')
+    setCanalEntrada(whatsappContactId ? 'WHATSAPP' : 'CADASTRO_MANUAL')
+    setCanalOutro('')
 
     setPessoa({
       ...pessoaInicial,
@@ -687,13 +695,13 @@ export default function ModalCadastroWhatsApp({
           )
         : ''
 
-    setContatosEmpresa([
+    setContatosEmpresa(whatsappContactId ? [
       {
         ...criarContatoEmpresaInicial(true),
         nome: whatsappNome,
         telefone: numeroWhatsApp,
       },
-    ])
+    ] : [])
 
     setTelefones(
       numeroWhatsApp
@@ -725,6 +733,8 @@ export default function ModalCadastroWhatsApp({
     open,
     whatsappNome,
     whatsappTelefone,
+    whatsappContactId,
+    whatsappConversationId,
   ])
 
   // ==========================================================
@@ -1647,6 +1657,13 @@ export default function ModalCadastroWhatsApp({
       return
     }
 
+    const origemFinal = origem === 'OUTRA' ? origemOutra.trim() : origem
+    const canalFinal = canalEntrada === 'OUTRO' ? canalOutro.trim() : canalEntrada
+    if (!origemFinal || !canalFinal) {
+      toast.error('Informe a origem e o canal de entrada do cliente.')
+      return
+    }
+
     const valido =
       await validarFormulario()
 
@@ -1816,11 +1833,8 @@ export default function ModalCadastroWhatsApp({
 
               enderecos,
 
-              origem:
-                'WHATSAPP',
-
-              canal_entrada:
-                'WHATSAPP',
+              origem: origemFinal,
+              canal_entrada: canalFinal,
 
               observacoes:
                 pessoa.observacoes ||
@@ -1953,11 +1967,8 @@ export default function ModalCadastroWhatsApp({
 
             contatos: [],
 
-            origem:
-              'WHATSAPP',
-
-            canal_entrada:
-              'WHATSAPP',
+            origem: origemFinal,
+            canal_entrada: canalFinal,
 
             observacoes:
               empresa.observacoes ||
@@ -2052,8 +2063,8 @@ export default function ModalCadastroWhatsApp({
                 }]
               : [],
             enderecos: [],
-            origem: 'WHATSAPP',
-            canal_entrada: 'WHATSAPP',
+            origem: contato.origemConversa ? 'WHATSAPP' : 'MANUAL',
+            canal_entrada: contato.origemConversa ? 'WHATSAPP' : 'CADASTRO_EMPRESA',
             observacoes: contato.observacoes || null,
             campos_adicionais: contato.origemConversa
               ? {
@@ -2204,7 +2215,7 @@ export default function ModalCadastroWhatsApp({
             </h2>
 
             <p className="mt-0.5 text-sm text-slate-500">
-              Cadastro a partir da conversa do WhatsApp
+              {whatsappContactId ? 'Cadastro a partir da conversa do WhatsApp' : 'Cadastro pela Central de Clientes'}
             </p>
           </div>
 
@@ -2219,7 +2230,7 @@ export default function ModalCadastroWhatsApp({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="border-b border-slate-100 bg-slate-50 px-6 py-4">
+          {whatsappContactId && <div className="border-b border-slate-100 bg-slate-50 px-6 py-4">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                 <Phone size={19} />
@@ -2236,12 +2247,55 @@ export default function ModalCadastroWhatsApp({
               </div>
 
               <span className="ml-auto rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-                Origem: WhatsApp
+                Conversa vinculada
               </span>
             </div>
-          </div>
+          </div>}
 
           <div className="mx-auto w-full max-w-6xl space-y-5 p-3 sm:p-6">
+            <Section title="Origem e canal de entrada">
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label="Origem do cliente">
+                  <select value={origem} onChange={event => setOrigem(event.target.value)}
+                    disabled={salvando} className={inputClass}>
+                    <option value="MANUAL">Cadastro manual</option>
+                    <option value="WHATSAPP">WhatsApp</option>
+                    <option value="INDICACAO">Indicação</option>
+                    <option value="PROSPECCAO">Prospecção ativa</option>
+                    <option value="PARCEIRO">Parceiro</option>
+                    <option value="SITE">Site</option>
+                    <option value="REDES_SOCIAIS">Redes sociais</option>
+                    <option value="CARTEIRA">Carteira existente</option>
+                    <option value="OUTRA">Outra</option>
+                  </select>
+                </Field>
+                <Field label="Canal de entrada">
+                  <select value={canalEntrada} onChange={event => setCanalEntrada(event.target.value)}
+                    disabled={salvando} className={inputClass}>
+                    <option value="CADASTRO_MANUAL">Cadastro manual</option>
+                    <option value="WHATSAPP">WhatsApp</option>
+                    <option value="TELEFONE">Telefone</option>
+                    <option value="PRESENCIAL">Presencial</option>
+                    <option value="EMAIL">E-mail</option>
+                    <option value="SITE">Site</option>
+                    <option value="REDES_SOCIAIS">Redes sociais</option>
+                    <option value="OUTRO">Outro</option>
+                  </select>
+                </Field>
+                {origem === 'OUTRA' && (
+                  <Field label="Especifique a origem">
+                    <input value={origemOutra} onChange={event => setOrigemOutra(event.target.value)}
+                      disabled={salvando} className={inputClass} />
+                  </Field>
+                )}
+                {canalEntrada === 'OUTRO' && (
+                  <Field label="Especifique o canal">
+                    <input value={canalOutro} onChange={event => setCanalOutro(event.target.value)}
+                      disabled={salvando} className={inputClass} />
+                  </Field>
+                )}
+              </div>
+            </Section>
             <Section title="Tipo de cliente">
               <div className="grid grid-cols-2 gap-3">
                 <TipoButton

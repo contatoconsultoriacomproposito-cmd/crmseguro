@@ -1,5 +1,6 @@
 import { type AcessoClientes, abasPermitidas, podeCliente } from '../../hooks/useAcessoClientes'
 import {
+  useCallback,
   useEffect,
   useState,
 } from 'react'
@@ -67,6 +68,16 @@ export default function Cliente360Modal({
   useEffect(() => {
     setActiveTab(abasPermitidas(acesso, clienteInicial)[0] ?? null)
   }, [clienteInicial.id, clienteInicial.tipo, acesso])
+
+  // A lista de arquivos confirma sua própria quantidade, sem recarregar as demais abas.
+  const chaveCliente = `${clienteInicial.tipo}:${clienteInicial.id}`
+  const [contadorArquivos, setContadorArquivos] = useState<{ chave: string; total: number } | null>(null)
+  const atualizarContadorArquivos = useCallback((total: number) => {
+    setContadorArquivos({ chave: chaveCliente, total })
+  }, [chaveCliente])
+  const contadoresExibidos = contadorArquivos?.chave === chaveCliente
+    ? { ...contadores, arquivos: contadorArquivos.total }
+    : contadores
 
   const abaAtiva = activeTab && abas.includes(activeTab) ? activeTab : (abas[0] ?? null)
   const pode = (acao: Parameters<typeof podeCliente>[1]) => podeCliente(acesso, acao, clienteInicial)
@@ -141,7 +152,7 @@ export default function Cliente360Modal({
             <Cliente360Tabs
               active={abaAtiva}
               permitidas={abas}
-              contadores={contadores}
+              contadores={contadoresExibidos}
               onChange={setActiveTab}
             />
 
@@ -189,7 +200,11 @@ export default function Cliente360Modal({
               )}
 
               {abaAtiva === 'arquivos' && (
-                <ClienteArquivosTab cliente={cliente} />
+                <ClienteArquivosTab
+                  key={chaveCliente}
+                  cliente={cliente}
+                  onQuantidadeAlterada={atualizarContadorArquivos}
+                />
               )}
             </main>
           </>

@@ -158,10 +158,10 @@ export default function Cliente360Header({
 
           {podeWhatsApp && <button
             type="button"
-            disabled={!cliente.possuiWhatsApp}
+            disabled={!cliente.possuiWhatsApp && !cliente.whatsappTelefones?.length}
             onClick={() => onWhatsApp(cliente)}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-emerald-600 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:text-slate-300"
-            title="WhatsApp"
+            title={cliente.possuiWhatsApp || cliente.whatsappTelefones?.length ? 'Abrir WhatsApp' : 'Nenhum WhatsApp cadastrado ou vinculado'}
           >
             <MessageCircle size={15} />
           </button>}

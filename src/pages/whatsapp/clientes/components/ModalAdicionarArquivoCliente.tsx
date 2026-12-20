@@ -28,6 +28,7 @@ import {
 import {
   adicionarArquivoCliente,
   type ClienteArquivoUpload,
+  type ClienteArquivoRegistro,
 } from '../services/clienteArquivosService'
 
 
@@ -45,7 +46,7 @@ interface ModalAdicionarArquivoClienteProps {
     documento?: string | null
   }
   onClose: () => void
-  onSuccess: () => void | Promise<void>
+  onSuccess: (arquivo: ClienteArquivoRegistro) => void | Promise<void>
   onStorageLimit?: () => void | Promise<void>
 }
 
@@ -327,7 +328,7 @@ export default function ModalAdicionarArquivoCliente({
       try {
         setEnviando(true)
 
-        await adicionarArquivoCliente(
+        const resultado = await adicionarArquivoCliente(
           payload
         )
 
@@ -335,7 +336,7 @@ export default function ModalAdicionarArquivoCliente({
           'Documento adicionado com sucesso.'
         )
 
-        await onSuccess()
+        await onSuccess(resultado.arquivo)
 
         onClose()
       } catch (error) {

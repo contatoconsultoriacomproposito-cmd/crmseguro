@@ -11,7 +11,9 @@ import {
   PanelRightOpen,
   ShieldAlert,
 } from 'lucide-react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { formatarTelefone, normalizarTelefoneWhatsApp } from '../../clientes/utils/clienteFormatters'
+import { getBrazilPhoneVariants, normalizeWhatsAppPhone } from '../../utils/whatsappPhone'
 import { toast } from 'sonner'
 
 import ConversationList from '../../components/ConversationList'
@@ -31,6 +33,16 @@ import type {
 
 export default function WhatsAppInbox() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const clienteWhatsApp = (location.state as {
+    clienteWhatsApp?: {
+      nome: string
+      telefone?: string
+      clienteId: string
+      tipo: 'PF' | 'PJ'
+      contatoId?: string
+    }
+  } | null)?.clienteWhatsApp
 
   const conversationIdFromNavigation =
     (
@@ -385,7 +397,132 @@ export default function WhatsAppInbox() {
   ]
 )
 
+  // Entrada pela Central de Clientes. Consulta uma lista atual e autorizada,
+  // sem criar um segundo fluxo de contatos ou confiar em uma conversa em cache.
   useEffect(() => {
+    if (!clienteWhatsApp || loadingPermissoes || !podeVisualizarConversas) return
+    let cancelado = false
+    const intent = ++selectionIntentRef.current
+    kanbanSelectionAppliedRef.current = true
+    setSelectedId(undefined)
+    setMobileChatOpen(false)
+    const resolver = async () => {
+      try {
+        const lista = await reload()
+        if (cancelado || intent !== selectionIntentRef.current) return
+        const numero = normalizarTelefoneWhatsApp(clienteWhatsApp.telefone)
+        // O provider já conhece os formatos com DDI, nono dígito e WhatsApp ID.
+        // Uma conversa encerrada acessível também pode ser consultada, sem reabri-la.
+        const porCliente = (item: (typeof lista)[number]) =>
+          item.contact.clienteId === clienteWhatsApp.clienteId &&
+          item.contact.clienteTipo === (clienteWhatsApp.tipo === 'PF' ? 'PESSOA' : 'EMPRESA')
+        const preferir = (itens: typeof lista) =>
+          itens.find(item => item.status !== 'encerrada') ?? itens[0]
+
+        let conversa: (typeof lista)[number] | undefined
+        let contatoExistente: Awaited<ReturnType<typeof whatsapp.findContactByPhone>> = null
+
+        if (numero) {
+          const exatas = lista.filter(item => normalizarTelefoneWhatsApp(item.contact.phone) === numero)
+          conversa = preferir(exatas.filter(porCliente)) ??
+            preferir(exatas.filter(item => item.contact.id === clienteWhatsApp.contatoId))
+
+          if (!conversa && new Set(exatas.map(item => item.contact.id)).size === 1) {
+            conversa = preferir(exatas)
+          }
+
+          if (!conversa) {
+            const variantes = new Set(getBrazilPhoneVariants(normalizeWhatsAppPhone(formatarTelefone(numero))))
+            let telefonesIgnorados = 0
+            const correspondentes = lista.filter(item => {
+              // O Inbox pode conter IDs/telefones que o normalizador brasileiro rejeita.
+              // Uma identidade não relacionada não pode abortar a busca do cliente.
+              try {
+                const telefone = normalizeWhatsAppPhone(item.contact.phone)
+                return !!telefone && getBrazilPhoneVariants(telefone).some(variante => variantes.has(variante))
+              } catch {
+                telefonesIgnorados += 1
+                return false
+              }
+            })
+            if (telefonesIgnorados > 0) {
+              console.info('[ClienteWhatsApp] Telefones incompatíveis ignorados na busca por variantes:', telefonesIgnorados)
+            }
+            const vinculadas = correspondentes.filter(porCliente)
+            conversa = preferir(vinculadas.filter(item => item.contact.id === clienteWhatsApp.contatoId)) ??
+              (new Set(vinculadas.map(item => item.contact.id)).size === 1 ? preferir(vinculadas) : undefined) ??
+              preferir(correspondentes.filter(item => item.contact.id === clienteWhatsApp.contatoId)) ??
+              (new Set(correspondentes.map(item => item.contact.id)).size === 1 ? preferir(correspondentes) : undefined)
+
+            if (!conversa) {
+              // A busca oficial também resolve contatos sincronizados pelo whatsapp_id.
+              contatoExistente = await whatsapp.findContactByPhone(formatarTelefone(numero))
+              if (cancelado || intent !== selectionIntentRef.current) return
+              if (contatoExistente && !contatoExistente.excluded) {
+                conversa = preferir(lista.filter(item => item.contact.id === contatoExistente?.id))
+              } else if (!contatoExistente && new Set(correspondentes.map(item => item.contact.id)).size === 1) {
+                conversa = preferir(correspondentes)
+              }
+
+              // Se existem identidades distintas para as variantes e nenhuma foi confirmada
+              // pela busca oficial, não escolher automaticamente uma delas.
+              if (!conversa && new Set([...exatas, ...correspondentes].map(item => item.contact.id)).size > 1) {
+                toast.warning('Há mais de um contato associado às variantes deste número. Confira os contatos antes de iniciar a conversa.')
+                navigate(location.pathname + location.search, { replace: true, state: null })
+                return
+              }
+            }
+          }
+        } else {
+          const vinculadas = lista.filter(porCliente)
+          conversa = preferir(vinculadas.filter(item => item.contact.id === clienteWhatsApp.contatoId)) ??
+            preferir(vinculadas) ??
+            preferir(lista.filter(item => !!clienteWhatsApp.contatoId && item.contact.id === clienteWhatsApp.contatoId))
+        }
+
+        if (!conversa && contatoExistente?.excluded) {
+          toast.warning('Este número pertence a um contato excluído. Reative-o antes de iniciar uma conversa.')
+          navigate(location.pathname + location.search, { replace: true, state: null })
+          return
+        }
+        console.info('[ClienteWhatsApp] Resultado da busca', {
+          conversasAcessiveis: lista.length,
+          contatoLocalizado: !!contatoExistente || !!conversa,
+          destino: conversa ? (conversa.status === 'encerrada' ? 'historico' : 'conversa') : 'nova_conversa',
+        })
+        if (conversa) {
+          setSelectedId(conversa.id)
+          setMobileChatOpen(true)
+          setMobileContactPanelOpen(false)
+          setContactPanelOpen(true)
+          // Mantém o mesmo comportamento de seleção das conversas do Inbox.
+          void reconhecerRamal(conversa.id)
+        } else if (numero && podeIniciarConversa) {
+          setNewConversationInitialData({
+            name: contatoExistente?.name || clienteWhatsApp.nome,
+            phone: formatarTelefone(normalizarTelefoneWhatsApp(contatoExistente?.phone) ?? numero),
+          })
+          setNewConversationOpen(true)
+        } else {
+          toast.info(numero
+            ? 'Nenhuma conversa acessível para este número. Seu perfil não permite iniciar uma nova.'
+            : 'Nenhuma conversa ativa acessível para este cliente. Cadastre um telefone WhatsApp para iniciar uma conversa.')
+        }
+        navigate(location.pathname + location.search, { replace: true, state: null })
+      } catch (erro) {
+        if (cancelado || intent !== selectionIntentRef.current) return
+        console.error('Inbox: falha ao localizar conversa do cliente', erro)
+        toast.error('Não foi possível localizar a conversa do cliente. Tente novamente pela Central de Clientes.')
+        navigate(location.pathname + location.search, { replace: true, state: null })
+      }
+    }
+    void resolver()
+    return () => { cancelado = true }
+  }, [clienteWhatsApp, loadingPermissoes, podeVisualizarConversas, podeIniciarConversa,
+    reload, reconhecerRamal, whatsapp, navigate, location.pathname, location.search])
+
+  useEffect(() => {
+    if (clienteWhatsApp) return
     if (
       kanbanSelectionAppliedRef.current
     ) {
@@ -432,6 +569,7 @@ export default function WhatsAppInbox() {
 
     setMobileContactPanelOpen(false)
   }, [
+    clienteWhatsApp,
     conversationIdFromNavigation,
     conversations,
   ])

@@ -61,6 +61,7 @@ export interface ClienteCentral {
   proximoCompromisso: ClienteCompromissoResumo | null
   compromissoAtrasado: boolean
   possuiWhatsApp: boolean
+  whatsappTelefones?: string[]
   whatsappContatoId?: string | null
   whatsappConversationId?: string | null
   dados: Record<string, any>

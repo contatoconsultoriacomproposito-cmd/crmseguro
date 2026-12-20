@@ -1,5 +1,6 @@
 import { FileDown, FileSpreadsheet, FileText, MapPinned, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   CentralClientesFiltros,
   ClienteProdutoResumo,
@@ -176,14 +177,15 @@ export default function ModalExportarClientes({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 md:p-6"
+      className="fixed inset-x-0 top-0 z-[100] flex h-screen min-h-0 items-stretch justify-center overflow-hidden bg-slate-950/60 sm:items-center sm:p-3 md:p-6"
+      style={{ height: '100dvh' }}
       onMouseDown={event => { if (event.target === event.currentTarget && !exportando) onClose() }}
     >
       <section role="dialog" aria-modal="true" aria-labelledby="titulo-exportar-clientes"
-        className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-5 py-4 md:px-6">
+        className="flex h-full min-h-0 w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-full sm:rounded-2xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-3 py-3 sm:px-5 sm:py-4 md:px-6">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-emerald-50 p-3 text-emerald-700"><FileDown size={23} /></div>
             <div>
@@ -195,7 +197,8 @@ export default function ModalExportarClientes({
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X size={19}/></button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 md:px-6">
+        <div className="min-h-0 flex-1 touch-pan-y space-y-5 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5 sm:py-5 md:px-6"
+          style={{ WebkitOverflowScrolling: 'touch' }}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <h3 className="mb-2 text-sm font-bold text-slate-800">Modelo de relatório</h3>
@@ -267,7 +270,7 @@ export default function ModalExportarClientes({
                 <Search size={15} className="text-slate-400" />
                 <input value={buscaProduto} onChange={e => setBuscaProduto(e.target.value)} placeholder="Pesquisar na lista (opcional)..." className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
               </div>
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 p-2">
+              <div className="rounded-lg border border-slate-200 p-2 sm:max-h-44 sm:overflow-y-auto">
                 {produtosFiltrados.length === 0 ? (
                   <p className="p-3 text-center text-xs text-slate-400">{produtos.length ? 'Nenhum produto encontrado.' : 'Nenhum produto disponível.'}</p>
                 ) : produtosFiltrados.map(item => (
@@ -336,16 +339,18 @@ export default function ModalExportarClientes({
           {erro && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{erro}</div>}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4 md:px-6">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-slate-50 px-3 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:pt-4 md:px-6"
+          style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <span className="text-xs text-slate-500">{campos.length} informação(ões) selecionada(s)</span>
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} disabled={exportando} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50">Cancelar</button>
-            <button type="button" onClick={() => void exportar()} disabled={exportando || !campos.length} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onClose} disabled={exportando} className="flex-1 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50 sm:flex-none">Cancelar</button>
+            <button type="button" onClick={() => void exportar()} disabled={exportando || !campos.length} className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none">
               <FileDown size={17} />{exportando ? 'Gerando arquivo...' : `Exportar ${formato === 'PDF' ? 'PDF' : 'Excel'}`}
             </button>
           </div>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body
   )
 }

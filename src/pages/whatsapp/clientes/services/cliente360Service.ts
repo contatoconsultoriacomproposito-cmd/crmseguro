@@ -55,7 +55,16 @@ export async function buscarContadoresCliente360(
     abas.includes('contratos') ? contar('crm_contratos', coluna, cliente.id) : Promise.resolve(0),
     abas.includes('sinistros') ? contar('crm_sinistros', coluna, cliente.id) : Promise.resolve(0),
     abas.includes('assistencias') ? contar('crm_assistencias', coluna, cliente.id) : Promise.resolve(0),
-    abas.includes('arquivos') ? contar('crm_arquivos', coluna, cliente.id) : Promise.resolve(0),
+    abas.includes('arquivos')
+      ? (async () => {
+          const { count, error } = await supabase
+            .from('crm_arquivos')
+            .select('id', { count: 'exact', head: true })
+            .eq(coluna, cliente.id)
+            .eq('status', 'ATIVO')
+          return error ? 0 : count ?? 0
+        })()
+      : Promise.resolve(0),
   ])
 
   const { data: contratosCliente, error: contratosError } =

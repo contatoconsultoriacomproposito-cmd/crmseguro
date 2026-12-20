@@ -90,3 +90,12 @@ export function labelEtapa(
       return 'Sem etapa'
   }
 }
+
+// O modal de nova conversa usa números brasileiros com DDD.
+export function normalizarTelefoneWhatsApp(valor?: string | null): string | null {
+  let numero = somenteNumeros(valor)
+  if (numero.startsWith('55') && (numero.length === 12 || numero.length === 13)) {
+    numero = numero.slice(2)
+  }
+  return numero.length === 10 || numero.length === 11 ? numero : null
+}

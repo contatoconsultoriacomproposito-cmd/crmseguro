@@ -1,5 +1,6 @@
 import { useAcessoClientes, podeCliente, exigirCliente } from '../hooks/useAcessoClientes'
 import { useState } from 'react'
+import { formatarTelefone } from '../utils/clienteFormatters'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import ModalCadastroWhatsApp from '../../automation/components/ModalCadastroWhatsApp'
@@ -50,30 +51,44 @@ export default function CentralClientes() {
   }
 
 
+  const [clienteEscolhaWhatsApp, setClienteEscolhaWhatsApp] = useState<ClienteCentral | null>(null)
+
+  const encaminharWhatsApp = (cliente: ClienteCentral, telefone?: string) => {
+    try { exigirCliente(acesso, 'whatsapp', cliente) } catch (erro) {
+      toast.error(erro instanceof Error ? erro.message : 'Sem permissão.'); return
+    }
+    setClienteEscolhaWhatsApp(null)
+    navigate('/whatsapp', {
+      state: {
+        clienteWhatsApp: {
+          nome: cliente.nome,
+          telefone: telefone ? formatarTelefone(telefone) : undefined,
+          clienteId: cliente.id,
+          tipo: cliente.tipo,
+          contatoId: cliente.whatsappContatoId ?? undefined,
+        },
+      },
+    })
+  }
+
   const abrirWhatsApp = (
     cliente: ClienteCentral
   ) => {
     try { exigirCliente(acesso, 'whatsapp', cliente) } catch (erro) {
       toast.error(erro instanceof Error ? erro.message : 'Sem permissão.'); return
     }
-    if (cliente.whatsappConversationId) {
-      navigate('/whatsapp', {
-        state: {
-          conversationId:
-            cliente.whatsappConversationId,
-        },
-      })
+    const telefones = cliente.whatsappTelefones ?? []
+    if (telefones.length > 1) {
+      setClienteEscolhaWhatsApp(cliente)
       return
     }
 
-    if (cliente.possuiWhatsApp) {
-      navigate('/whatsapp')
+    if (telefones.length === 1 || cliente.possuiWhatsApp) {
+      encaminharWhatsApp(cliente, telefones[0])
       return
     }
 
-    toast.info(
-      'Este cliente não possui WhatsApp vinculado.'
-    )
+    toast.info('Este cliente não possui WhatsApp cadastrado ou vinculado.')
   }
 
   const tornarLead = async (
@@ -246,6 +261,27 @@ export default function CentralClientes() {
           }}
           onUpdated={central.recarregar}
         />
+      )}
+
+      {clienteEscolhaWhatsApp && permitido('whatsapp', clienteEscolhaWhatsApp) && (
+        <div role="dialog" aria-modal="true" aria-label="Escolher telefone WhatsApp"
+          className="fixed inset-0 z-[170] flex items-center justify-center bg-slate-950/55 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h2 className="font-semibold text-slate-800">Escolha o WhatsApp</h2>
+            <p className="mt-1 text-sm text-slate-500">{clienteEscolhaWhatsApp.nome}</p>
+            <div className="mt-4 max-h-[50vh] space-y-2 overflow-y-auto">
+              {(clienteEscolhaWhatsApp.whatsappTelefones ?? []).map(telefone => (
+                <button key={telefone} type="button"
+                  className="w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+                  onClick={() => encaminharWhatsApp(clienteEscolhaWhatsApp, telefone)}>
+                  {formatarTelefone(telefone)}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="mt-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600"
+              onClick={() => setClienteEscolhaWhatsApp(null)}>Cancelar</button>
+          </div>
+        </div>
       )}
 
       <ModalExportarClientes

@@ -1,3 +1,4 @@
+import { normalizarTelefoneWhatsApp } from '../utils/clienteFormatters'
 import { dataCivilSaoPaulo } from "../../propostas/types/propostas"
 import { type AcessoClientes, podeCliente } from '../hooks/useAcessoClientes'
 import { supabase } from '../../../../lib/supabaseClient'
@@ -66,6 +67,15 @@ const primeiroTelefone = (dados: Record<string, any>) => {
         principal?.whatsapp
     ) || null
   )
+}
+
+const telefonesWhatsApp = (dados: Record<string, any>): string[] => {
+  const lista = Array.isArray(dados.telefones) ? dados.telefones : []
+  const numeros = lista
+    .filter(item => item?.whatsapp === true)
+    .map(item => normalizarTelefoneWhatsApp(item.numero))
+    .filter((numero): numero is string => numero !== null)
+  return [...new Set<string>(numeros)]
 }
 
 const primeiroEmail = (dados: Record<string, any>) => {
@@ -824,6 +834,9 @@ async function enriquecerEntidades(
       compromissoAtrasado:
         agendaItem?.atrasado || false,
       possuiWhatsApp: Boolean(contatoId),
+      whatsappTelefones: podeCliente(acesso, 'whatsapp', { corretoraId: row.corretora_id, corretorId: row.corretor_id })
+        ? telefonesWhatsApp(dados)
+        : [],
       whatsappContatoId: contatoId,
       whatsappConversationId:
         contatoId

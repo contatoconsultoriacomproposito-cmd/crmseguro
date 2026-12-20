@@ -24,6 +24,7 @@ import { criarUrlLeituraStorage } from '../../../../armazenamento/services/stora
 import { excluirArquivoStorage } from '../../../../armazenamento/services/storageService'
 import type { ClienteCentral } from '../../../types/centralClientes'
 import ModalAdicionarArquivoCliente from '../../ModalAdicionarArquivoCliente'
+import type { ClienteArquivoRegistro } from '../../../services/clienteArquivosService'
 
 interface ArquivoRow {
   id: string
@@ -164,8 +165,10 @@ function IconeArquivo({
 
 export default function ClienteArquivosTab({
   cliente,
+  onQuantidadeAlterada,
 }: {
   cliente: ClienteCentral
+  onQuantidadeAlterada?: (total: number) => void
 }) {
   const { userProfile } = useAuth()
 
@@ -173,10 +176,15 @@ export default function ClienteArquivosTab({
     userProfile?.tipo_usuario ===
     'CORRETORA'
 
-  const [
-    itens,
-    setItens,
-  ] = useState<ArquivoRow[]>([])
+  const [lista, setLista] = useState<{ itens: ArquivoRow[]; total: number | null }>({
+    itens: [],
+    total: null,
+  })
+  const { itens, total } = lista
+
+  useEffect(() => {
+    if (total !== null) onQuantidadeAlterada?.(total)
+  }, [total, onQuantidadeAlterada])
 
   const [
     loading,
@@ -203,7 +211,8 @@ export default function ClienteArquivosTab({
   const carregar =
     useCallback(
       async (
-        mostrarLoading = true
+        mostrarLoading = true,
+        alteracao?: { adicionado?: ArquivoRow; excluidoId?: string }
       ) => {
         if (mostrarLoading) {
           setLoading(true)
@@ -218,6 +227,7 @@ export default function ClienteArquivosTab({
           const {
             data,
             error,
+            count,
           } = await supabase
             .from('crm_arquivos')
             .select(`
@@ -232,7 +242,7 @@ export default function ClienteArquivosTab({
               status,
               metadata,
               created_at
-            `)
+            `, { count: 'exact' })
             .eq(
               coluna,
               cliente.id
@@ -252,20 +262,26 @@ export default function ClienteArquivosTab({
             throw error
           }
 
-          setItens(
-            (data || []).map(
-              item => ({
-                ...item,
-                tamanho_bytes:
-                  Number(
-                    item.tamanho_bytes ||
-                      0
-                  ),
-                metadata:
-                  item.metadata || {},
-              })
-            ) as ArquivoRow[]
-          )
+          let novosItens = (data || []).map(item => ({
+            ...item,
+            tamanho_bytes: Number(item.tamanho_bytes || 0),
+            metadata: item.metadata || {},
+          })) as ArquivoRow[]
+          let quantidade = count ?? novosItens.length
+
+          // A finalização do upload/exclusão já foi confirmada pelo servidor.
+          // Uma leitura momentaneamente desatualizada não deve desfazer a alteração.
+          const adicionado = alteracao?.adicionado
+          if (adicionado && !novosItens.some(item => item.id === adicionado.id)) {
+            novosItens = [adicionado, ...novosItens]
+            if (quantidade <= novosItens.length - 1) quantidade += 1
+          }
+          if (alteracao?.excluidoId && novosItens.some(item => item.id === alteracao.excluidoId)) {
+            novosItens = novosItens.filter(item => item.id !== alteracao.excluidoId)
+            quantidade = Math.max(0, quantidade - 1)
+          }
+
+          setLista({ itens: novosItens, total: quantidade })
         } catch (error: any) {
           console.error(
             'Erro ao carregar arquivos do cliente:',
@@ -277,7 +293,7 @@ export default function ClienteArquivosTab({
               'Não foi possível carregar os arquivos.'
           )
 
-          setItens([])
+          // Mantém a última lista válida se a atualização falhar.
         } finally {
           if (mostrarLoading) {
             setLoading(false)
@@ -312,10 +328,17 @@ export default function ClienteArquivosTab({
       }
     }
 
-  const handleArquivoAdicionado =
-    async () => {
-      await carregar(false)
-    }
+  const handleArquivoAdicionado = async (arquivo: ClienteArquivoRegistro) => {
+    // Usa o registro devolvido pelo b2-media, sem depender da próxima leitura.
+    setLista(atual => {
+      const existe = atual.itens.some(item => item.id === arquivo.id)
+      return {
+        itens: [arquivo, ...atual.itens.filter(item => item.id !== arquivo.id)],
+        total: (atual.total ?? atual.itens.length) + (existe ? 0 : 1),
+      }
+    })
+    await carregar(false, { adicionado: arquivo })
+  }
 
   const totalBytes =
     useMemo(
@@ -504,20 +527,18 @@ export default function ClienteArquivosTab({
          * interface e depois confirma
          * o estado real no banco.
          */
-        setItens(
-          atual =>
-            atual.filter(
-              item =>
-                item.id !==
-                arquivo.id
-            )
-        )
+        setLista(atual => ({
+          itens: atual.itens.filter(item => item.id !== arquivo.id),
+          total: Math.max(0, (atual.total ?? atual.itens.length) - (
+            atual.itens.some(item => item.id === arquivo.id) ? 1 : 0
+          )),
+        }))
 
         toast.success(
           'Arquivo excluído com sucesso.'
         )
 
-        await carregar(false)
+        await carregar(false, { excluidoId: arquivo.id })
       } catch (error) {
         console.error(
           'Erro ao excluir arquivo:',
@@ -570,7 +591,7 @@ export default function ClienteArquivosTab({
                 )
               }
               disabled={
-                Boolean(
+                atualizando || Boolean(
                   arquivoEmAcao
                 )
               }
@@ -617,7 +638,7 @@ export default function ClienteArquivosTab({
             </p>
 
             <p className="mt-1 text-xl font-bold text-slate-900">
-              {itens.length}
+              {total ?? itens.length}
             </p>
           </div>
 
@@ -778,7 +799,7 @@ export default function ClienteArquivosTab({
                             type="button"
                             title="Excluir arquivo"
                             disabled={
-                              Boolean(
+                              atualizando || Boolean(
                                 arquivoEmAcao
                               )
                             }

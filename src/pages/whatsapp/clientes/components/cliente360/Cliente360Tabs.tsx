@@ -48,6 +48,7 @@ const tabs: Array<{
   {
     id: 'arquivos',
     label: 'Arquivos',
+    contador: 'arquivos',
   },
 ]
 
