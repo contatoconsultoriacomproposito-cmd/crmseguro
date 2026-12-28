@@ -19,6 +19,7 @@ function filtrosIniciais(): FiltrosRenovacoes {
     busca: '',
     corretor_ids: [],
     produto_ids: [],
+    seguradora_ids: [],
     periodicidades: [],
     data_venda_inicio: '',
     data_venda_fim: '',
@@ -134,7 +135,7 @@ export default function RenovacoesLista() {
   const [filtros, setFiltros] = useState<FiltrosRenovacoes>(filtrosIniciais);
   const [buscaAplicada, setBuscaAplicada] = useState('');
   const [mostrarFiltros, setMostrarFiltros] = useState(true);
-  const [opcoes, setOpcoes] = useState<OpcoesRenovacoes>({ corretores: [], produtos: [] });
+  const [opcoes, setOpcoes] = useState<OpcoesRenovacoes>({ corretores: [], produtos: [], seguradoras: [] });
   const [erroOpcoes, setErroOpcoes] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoRenovacoes | null>(null);
   const [loading, setLoading] = useState(false);
@@ -157,6 +158,7 @@ export default function RenovacoesLista() {
     busca: buscaAplicada,
     corretor_ids: filtros.corretor_ids,
     produto_ids: filtros.produto_ids,
+    seguradora_ids: filtros.seguradora_ids,
     periodicidades: filtros.periodicidades,
     data_venda_inicio: filtros.data_venda_inicio,
     data_venda_fim: filtros.data_venda_fim,
@@ -166,6 +168,7 @@ export default function RenovacoesLista() {
     buscaAplicada,
     filtros.corretor_ids,
     filtros.produto_ids,
+    filtros.seguradora_ids,
     filtros.periodicidades,
     filtros.data_venda_inicio,
     filtros.data_venda_fim,
@@ -212,6 +215,7 @@ export default function RenovacoesLista() {
 
   const filtrosExtras = (filtros.corretor_ids?.length ?? 0) +
     (filtros.produto_ids?.length ?? 0) +
+    (filtros.seguradora_ids?.length ?? 0) +
     (filtros.periodicidades?.length ?? 0) +
     Number(Boolean(filtros.data_venda_inicio || filtros.data_venda_fim));
   const selecionados = filtros.produto_ids ?? [];
@@ -238,7 +242,7 @@ export default function RenovacoesLista() {
     if (chave !== 'busca') setPagina(1);
   }
 
-  function alternarValor(chave: 'corretor_ids' | 'produto_ids', id: string): void {
+  function alternarValor(chave: 'corretor_ids' | 'produto_ids' | 'seguradora_ids', id: string): void {
     setFiltros(prev => {
       const atual = prev[chave] ?? [];
       return { ...prev, [chave]: atual.includes(id) ? atual.filter(x => x !== id) : [...atual, id] };
@@ -449,6 +453,11 @@ export default function RenovacoesLista() {
                   <FiltroCheckbox key={p.id} checked={(filtros.produto_ids ?? []).includes(p.id)} label={p.nome} detalhe={p.categoria} onChange={() => alternarValor('produto_ids', p.id)} />
                 )) : <p className="p-3 text-xs text-slate-500">Nenhum produto disponível.</p>}
               </FiltroDropdown>
+              <FiltroDropdown titulo="Seguradora" quantidade={filtros.seguradora_ids?.length ?? 0}>
+                {opcoes.seguradoras.length > 0 ? opcoes.seguradoras.map(s => (
+                  <FiltroCheckbox key={s.id} checked={(filtros.seguradora_ids ?? []).includes(s.id)} label={s.nome} onChange={() => alternarValor('seguradora_ids', s.id)} />
+                )) : <p className="p-3 text-xs text-slate-500">Nenhuma seguradora disponível.</p>}
+              </FiltroDropdown>
               <FiltroDropdown titulo="Periodicidade" quantidade={filtros.periodicidades?.length ?? 0}>
                 {(Object.keys(ROTULOS_PERIODICIDADE_RENOVACAO) as PeriodicidadeRenovacao[]).map(p => (
                   <FiltroCheckbox key={p} checked={(filtros.periodicidades ?? []).includes(p)} label={ROTULOS_PERIODICIDADE_RENOVACAO[p]} onChange={() => alternarPeriodicidade(p)} />
@@ -499,12 +508,13 @@ export default function RenovacoesLista() {
         ) : (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] text-left">
+              <table className="w-full min-w-[1250px] text-left">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-800/60">
                   <tr>
                     <th className="px-4 py-3">Proposta / Cliente</th>
                     <th className="px-4 py-3">Venda / Vigência</th>
                     <th className="px-4 py-3">Produto</th>
+                    <th className="px-4 py-3">Seguradora</th>
                     <th className="px-4 py-3 text-right">Prêmio atual</th>
                     <th className="px-4 py-3">Apólice atual</th>
                     <th className="px-4 py-3">Corretor</th>
@@ -538,6 +548,7 @@ export default function RenovacoesLista() {
                         <span className="inline-flex max-w-[230px] rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">{item.produto_nome}</span>
                         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{ROTULOS_PERIODICIDADE_RENOVACAO[item.periodicidade]}</p>
                       </td>
+                      <td className="px-4 py-4 text-sm text-slate-600 dark:text-slate-300">{item.seguradora_nome || '—'}</td>
                       <td className="px-4 py-4 text-right text-sm font-bold text-slate-800 dark:text-white">{moeda(item.valor_premio_atual)}</td>
                       <td className="px-4 py-4 text-sm text-slate-600 dark:text-slate-300">{item.numero_apolice || '—'}</td>
                       <td className="px-4 py-4 text-sm text-slate-600 dark:text-slate-300">{item.corretor_nome}</td>

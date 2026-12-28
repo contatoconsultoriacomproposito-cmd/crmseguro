@@ -49,10 +49,11 @@ export async function listarRenovacoes(
 ): Promise<ResultadoRenovacoes> {
   const busca = filtros.busca?.trim() ?? '';
 
-  const { data, error } = await supabase.rpc('crm_listar_renovacoes_v2', {
+  const { data, error } = await supabase.rpc('crm_listar_renovacoes_v3', {
     p_busca: busca.length >= 3 ? busca : null,
     p_corretor_ids: filtros.corretor_ids?.length ? filtros.corretor_ids : null,
     p_produto_ids: filtros.produto_ids?.length ? filtros.produto_ids : null,
+    p_seguradora_ids: filtros.seguradora_ids?.length ? filtros.seguradora_ids : null,
     p_periodicidades: filtros.periodicidades?.length ? filtros.periodicidades : null,
     p_data_venda_inicio: filtros.data_venda_inicio || null,
     p_data_venda_fim: filtros.data_venda_fim || null,
@@ -82,6 +83,7 @@ export async function obterOpcoesRenovacoes(): Promise<OpcoesRenovacoes> {
   const raw = data as Record<string, unknown>;
   return {
     corretores: (Array.isArray(raw.corretores) ? raw.corretores : []) as OpcoesRenovacoes['corretores'],
+    seguradoras: (Array.isArray(raw.seguradoras) ? raw.seguradoras : []) as OpcoesRenovacoes['seguradoras'],
     produtos: (Array.isArray(raw.produtos) ? raw.produtos : []) as OpcoesRenovacoes['produtos'],
   };
 }

@@ -9,6 +9,7 @@ export interface FiltrosRenovacoes {
   busca?: string;
   corretor_ids?: string[];
   produto_ids?: string[];
+  seguradora_ids?: string[];
   periodicidades?: PeriodicidadeRenovacao[];
   data_venda_inicio?: string;
   data_venda_fim?: string;
@@ -30,6 +31,8 @@ export interface RenovacaoListaItem {
   produto_id: string;
   produto_nome: string;
   produto_categoria: string | null;
+  seguradora_id: string | null;
+  seguradora_nome: string;
   valor_premio_atual: number;
   numero_apolice: string | null;
   corretor_id: string;
@@ -59,5 +62,6 @@ export interface ResultadoRenovacoes {
 
 export interface OpcoesRenovacoes {
   corretores: { id: string; nome: string }[];
+  seguradoras: { id: string; nome: string }[];
   produtos: { id: string; nome: string; categoria: string | null }[];
 }
