@@ -7,7 +7,8 @@ import {
 import {
   useCallback,
   useEffect,
-  useMemo,
+  useLayoutEffect,
+  useRef,
   useState,
 } from 'react'
 
@@ -35,6 +36,9 @@ import {
   type VisualizacaoCentral,
 } from '../types/centralClientes'
 
+const DEBOUNCE_BUSCA_MS = 400
+const MIN_CARACTERES_BUSCA = 3
+
 const PAGINACAO_INICIAL: CentralClientesPaginacao = {
   pagina: 1,
   porPagina: 20,
@@ -59,7 +63,31 @@ export function useCentralClientes(
   const [filtros, setFiltros] =
     useState<CentralClientesFiltros>(FILTROS_INICIAIS)
 
+  // O campo conserva exatamente o que foi digitado. Apenas a consulta
+  // recebe o texto normalizado, depois de uma pausa na digitação.
+  const [buscaDigitada, setBuscaDigitada] = useState('')
   const [pagina, setPagina] = useState(1)
+
+  useEffect(() => {
+    const termo = buscaDigitada.trim()
+    const busca = termo.length >= MIN_CARACTERES_BUSCA ? termo : ''
+    if (busca === filtros.busca) return
+
+    const aplicar = () => {
+      setFiltros(atual => atual.busca === busca ? atual : { ...atual, busca })
+      setPagina(1)
+    }
+
+    // Limpar o campo (ou voltar para menos de três caracteres) remove
+    // a pesquisa anterior, sem pesquisar por um termo curto.
+    if (!busca) {
+      aplicar()
+      return
+    }
+
+    const timeout = window.setTimeout(aplicar, DEBOUNCE_BUSCA_MS)
+    return () => window.clearTimeout(timeout)
+  }, [buscaDigitada, filtros.busca])
 
   const [clientes, setClientes] =
     useState<ClienteCentral[]>([])
@@ -88,11 +116,20 @@ export function useCentralClientes(
   const [error, setError] =
     useState<Error | null>(null)
 
+  // Uma resposta só pode escrever no estado se ainda for a mais recente
+  // da respectiva consulta, inclusive após recarregar ou mudar de escopo.
+  const listaRequisicao = useRef(0)
+  const resumoRequisicao = useRef(0)
+  const responsaveisRequisicao = useRef(0)
+  const produtosRequisicao = useRef(0)
+  const kanbanRequisicao = useRef(0)
+
   /*
    * Carrega a lista de clientes respeitando
    * os filtros, permissões e paginação.
    */
   const carregarLista = useCallback(async () => {
+    const requisicao = ++listaRequisicao.current
     if (!podeCliente(acesso, 'read')) {
       setClientes([])
       setPaginacao(PAGINACAO_INICIAL)
@@ -111,9 +148,11 @@ export function useCentralClientes(
         20
       )
 
+      if (listaRequisicao.current !== requisicao) return
       setClientes(resultado.clientes)
       setPaginacao(resultado.paginacao)
     } catch (erro) {
+      if (listaRequisicao.current !== requisicao) return
       const falha =
         erro instanceof Error
           ? erro
@@ -121,7 +160,7 @@ export function useCentralClientes(
 
       setError(falha)
     } finally {
-      setLoading(false)
+      if (listaRequisicao.current === requisicao) setLoading(false)
     }
   }, [filtros, pagina, acesso])
 
@@ -130,6 +169,7 @@ export function useCentralClientes(
    * como Lead para o Kanban.
    */
   const carregarKanban = useCallback(async () => {
+    const requisicao = ++kanbanRequisicao.current
     if (!podeCliente(acesso, 'read')) {
       setClientesKanban([])
       setLoadingKanban(false)
@@ -139,47 +179,60 @@ export function useCentralClientes(
     setLoadingKanban(true)
 
     try {
-      setClientesKanban(
-        await buscarClientesKanban(acesso!)
-      )
+      const resultado = await buscarClientesKanban(acesso!)
+      if (kanbanRequisicao.current === requisicao) setClientesKanban(resultado)
+    } catch (erro) {
+      if (kanbanRequisicao.current === requisicao) {
+        setError(erro instanceof Error ? erro : new Error('Erro ao carregar Kanban.'))
+      }
     } finally {
-      setLoadingKanban(false)
+      if (kanbanRequisicao.current === requisicao) setLoadingKanban(false)
     }
   }, [acesso])
 
   /*
-   * Carrega os indicadores e responsáveis.
-   * O resumo respeitará os filtros ativos,
-   * incluindo o novo filtro de produtos.
+   * O resumo acompanha os filtros; os responsáveis dependem apenas do
+   * acesso e não precisam ser consultados de novo a cada pesquisa.
    */
-  const carregarApoio = useCallback(async () => {
+  const carregarResumo = useCallback(async () => {
+    const requisicao = ++resumoRequisicao.current
     if (!podeCliente(acesso, 'read')) {
       setResumo(RESUMO_INICIAL)
+      return
+    }
+
+    try {
+      const novoResumo = await buscarResumoCentral(filtros, acesso!)
+      if (resumoRequisicao.current === requisicao) setResumo(novoResumo)
+    } catch (erro) {
+      if (resumoRequisicao.current !== requisicao) return
+      setError(
+        erro instanceof Error
+          ? erro
+          : new Error('Falha ao carregar resumo de clientes.')
+      )
+    }
+  }, [filtros, acesso])
+
+  const carregarResponsaveis = useCallback(async () => {
+    const requisicao = ++responsaveisRequisicao.current
+    if (!podeCliente(acesso, 'read')) {
       setResponsaveis([])
       return
     }
 
     try {
-      const [
-        novoResumo,
-        novosResponsaveis,
-      ] = await Promise.all([
-        buscarResumoCentral(filtros, acesso!),
-        buscarResponsaveisCentral(acesso!),
-      ])
-
-      setResumo(novoResumo)
-      setResponsaveis(novosResponsaveis)
+      const resultado = await buscarResponsaveisCentral(acesso!)
+      if (responsaveisRequisicao.current === requisicao) setResponsaveis(resultado)
     } catch (erro) {
+      if (responsaveisRequisicao.current !== requisicao) return
       setError(
         erro instanceof Error
           ? erro
-          : new Error(
-              'Falha ao carregar resumo de clientes.'
-            )
+          : new Error('Falha ao carregar responsáveis.')
       )
     }
-  }, [filtros, acesso])
+  }, [acesso])
 
   /*
    * Carrega os produtos disponíveis.
@@ -192,6 +245,7 @@ export function useCentralClientes(
    * a corretora e o escopo de leitura.
    */
   const carregarProdutos = useCallback(async () => {
+    const requisicao = ++produtosRequisicao.current
     if (!podeCliente(acesso, 'read')) {
       setProdutosDisponiveis([])
       return
@@ -201,8 +255,9 @@ export function useCentralClientes(
       const produtos =
         await buscarProdutosDisponiveisCentral(acesso!)
 
-      setProdutosDisponiveis(produtos)
+      if (produtosRequisicao.current === requisicao) setProdutosDisponiveis(produtos)
     } catch (erro) {
+      if (produtosRequisicao.current !== requisicao) return
       setProdutosDisponiveis([])
 
       setError(
@@ -222,10 +277,11 @@ export function useCentralClientes(
    * eventuais alterações nos vínculos
    * dos clientes.
    */
-  const recarregar = useCallback(async () => {
+  const recarregarAtual = useCallback(async () => {
     await Promise.all([
       carregarLista(),
-      carregarApoio(),
+      carregarResumo(),
+      carregarResponsaveis(),
       carregarProdutos(),
       visualizacao === 'KANBAN'
         ? carregarKanban()
@@ -233,11 +289,32 @@ export function useCentralClientes(
     ])
   }, [
     carregarLista,
-    carregarApoio,
+    carregarResumo,
+    carregarResponsaveis,
     carregarProdutos,
     carregarKanban,
     visualizacao,
   ])
+
+  // Invalida as consultas anteriores assim que a nova configuração
+  // é confirmada pelo React, antes dos efeitos de carregamento.
+  useLayoutEffect(() => () => { listaRequisicao.current += 1 }, [carregarLista])
+  useLayoutEffect(() => () => { resumoRequisicao.current += 1 }, [carregarResumo])
+  useLayoutEffect(() => () => { responsaveisRequisicao.current += 1 }, [carregarResponsaveis])
+  useLayoutEffect(() => () => { produtosRequisicao.current += 1 }, [carregarProdutos])
+  useLayoutEffect(() => () => { kanbanRequisicao.current += 1 }, [carregarKanban, visualizacao])
+
+  // Uma operação iniciada antes de trocar o filtro deve atualizar a
+  // consulta atual quando terminar, não ressuscitar a consulta antiga.
+  const recarregarRef = useRef<(() => Promise<void>) | null>(null)
+  useLayoutEffect(() => {
+    recarregarRef.current = recarregarAtual
+    return () => { recarregarRef.current = null }
+  }, [recarregarAtual])
+
+  const recarregar = useCallback(async () => {
+    await recarregarRef.current?.()
+  }, [])
 
   /*
    * Atualização automática da lista
@@ -247,13 +324,13 @@ export function useCentralClientes(
     void carregarLista()
   }, [carregarLista])
 
-  /*
-   * Atualização automática do resumo
-   * e dos responsáveis.
-   */
   useEffect(() => {
-    void carregarApoio()
-  }, [carregarApoio])
+    void carregarResumo()
+  }, [carregarResumo])
+
+  useEffect(() => {
+    void carregarResponsaveis()
+  }, [carregarResponsaveis])
 
   /*
    * Produtos são carregados quando
@@ -300,6 +377,7 @@ export function useCentralClientes(
    * e a opção sem produtos.
    */
   const limparFiltros = useCallback(() => {
+    setBuscaDigitada('')
     setPagina(1)
 
     setFiltros({
@@ -409,18 +487,16 @@ export function useCentralClientes(
   /*
    * Validação da busca global.
    */
-  const buscaValida = useMemo(
-    () =>
-      !filtros.busca.trim() ||
-      filtros.busca.trim().length >= 3,
-    [filtros.busca]
-  )
+  const tamanhoBusca = buscaDigitada.trim().length
+  const buscaValida = tamanhoBusca === 0 || tamanhoBusca >= MIN_CARACTERES_BUSCA
 
   return {
     visualizacao,
     setVisualizacao,
 
     filtros,
+    buscaDigitada,
+    setBuscaDigitada,
     atualizarFiltros,
     limparFiltros,
 

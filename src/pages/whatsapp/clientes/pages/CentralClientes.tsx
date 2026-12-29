@@ -197,7 +197,9 @@ export default function CentralClientes() {
                 filtros={central.filtros}
                 responsaveis={central.responsaveis}
                 produtosDisponiveis={central.produtosDisponiveis}
+                buscaDigitada={central.buscaDigitada}
                 buscaValida={central.buscaValida}
+                onBuscaChange={central.setBuscaDigitada}
                 onChange={central.atualizarFiltros}
                 onReset={central.limparFiltros}
               />

@@ -20,35 +20,27 @@ interface Props {
   filtros: Filtros
   responsaveis: ResponsavelCentral[]
   produtosDisponiveis: ClienteProdutoResumo[]
+  buscaDigitada: string
   buscaValida: boolean
+  onBuscaChange: (valor: string) => void
   onChange: (patch: Partial<Filtros>) => void
   onReset: () => void
 }
-
-const DEBOUNCE_BUSCA_MS = 400
-const MIN_CARACTERES_BUSCA = 3
 
 export default function CentralClientesFiltros({
   filtros,
   responsaveis,
   produtosDisponiveis,
+  buscaDigitada,
+  buscaValida,
+  onBuscaChange,
   onChange,
   onReset,
 }: Props) {
-  const [buscaDigitada, setBuscaDigitada] = useState(
-    filtros.busca || ''
-  )
-
   const [produtosAberto, setProdutosAberto] = useState(false)
   const [buscaProduto, setBuscaProduto] = useState('')
 
   const produtosRef = useRef<HTMLDivElement>(null)
-
-  const termoBusca = buscaDigitada.trim()
-
-  const buscaLocalValida =
-    termoBusca.length === 0 ||
-    termoBusca.length >= MIN_CARACTERES_BUSCA
 
   // A lista completa aparece mesmo sem digitar na pesquisa.
   const produtosDaLista = [...(produtosDisponiveis ?? [])].sort(
@@ -76,57 +68,6 @@ export default function CentralClientesFiltros({
     : quantidadeSelecionada > 0
       ? `Produtos (${quantidadeSelecionada})`
       : 'Produtos'
-
-  /*
-   * Sincroniza o campo quando a busca for
-   * alterada externamente, por exemplo
-   * ao limpar todos os filtros.
-   */
-  useEffect(() => {
-    setBuscaDigitada(filtros.busca || '')
-  }, [filtros.busca])
-
-  /*
-   * A busca global não atualiza os filtros
-   * a cada tecla.
-   *
-   * - vazio: limpa imediatamente;
-   * - 1 ou 2 caracteres: não pesquisa;
-   * - 3 ou mais: debounce de 400ms.
-   */
-  useEffect(() => {
-    if (termoBusca.length === 0) {
-      if (filtros.busca) {
-        onChange({
-          busca: '',
-        })
-      }
-
-      return
-    }
-
-    if (termoBusca.length < MIN_CARACTERES_BUSCA) {
-      return
-    }
-
-    if (termoBusca === filtros.busca.trim()) {
-      return
-    }
-
-    const timeout = window.setTimeout(() => {
-      onChange({
-        busca: termoBusca,
-      })
-    }, DEBOUNCE_BUSCA_MS)
-
-    return () => {
-      window.clearTimeout(timeout)
-    }
-  }, [
-    termoBusca,
-    filtros.busca,
-    onChange,
-  ])
 
   /*
    * Fecha o seletor de produtos quando
@@ -227,7 +168,7 @@ export default function CentralClientesFiltros({
         <div className="min-w-0 flex-1">
           <div
             className={`flex h-10 items-center gap-2 rounded-lg border bg-white px-3 ${
-              buscaLocalValida
+              buscaValida
                 ? 'border-slate-200 focus-within:border-blue-400'
                 : 'border-amber-300'
             }`}
@@ -240,14 +181,14 @@ export default function CentralClientesFiltros({
             <input
               value={buscaDigitada}
               onChange={event =>
-                setBuscaDigitada(event.target.value)
+                onBuscaChange(event.target.value)
               }
               placeholder="Nome, CPF/CNPJ, telefone, e-mail, município..."
               className="min-w-0 flex-1 bg-transparent text-sm text-slate-700 outline-none placeholder:text-slate-400"
             />
           </div>
 
-          {!buscaLocalValida && (
+          {!buscaValida && (
             <p className="mt-1 text-[11px] text-amber-600">
               Digite pelo menos 3 caracteres para pesquisar.
             </p>
